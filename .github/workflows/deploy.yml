@@ -69,65 +69,65 @@ jobs:
           # Uses two tags so you know which version is deployed to Elastic Beanstalk.
 
 
-      # 8. Authenticate GitHub Actions with AWS
-      - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@v6.3.0
-        with:
-          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
-          aws-region: ${{ env.AWS_REGION }}
+      # # 8. Authenticate GitHub Actions with AWS
+      # - name: Configure AWS credentials
+      #   uses: aws-actions/configure-aws-credentials@v6.3.0
+      #   with:
+      #     role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+      #     aws-region: ${{ env.AWS_REGION }}
 
 
-      # 9. Create Elastic Beanstalk deployment configuration
-      # Basically go to Docker Hub, pull this Docker image, and run it on port 3000.
-      - name: Create Dockerrun.aws.json
-        run: |
-          cat > Dockerrun.aws.json <<EOF
-          {
-            "AWSEBDockerrunVersion": "1",
-            "Image": {
-              "Name": "${{ env.DOCKER_IMAGE }}:${{ github.sha }}",
-              "Update": "true"
-            },
-            "Ports": [
-              {
-                "ContainerPort": "3000"
-              }
-            ]
-          }
-          EOF
+      # # 9. Create Elastic Beanstalk deployment configuration
+      # # Basically go to Docker Hub, pull this Docker image, and run it on port 3000.
+      # - name: Create Dockerrun.aws.json
+      #   run: |
+      #     cat > Dockerrun.aws.json <<EOF
+      #     {
+      #       "AWSEBDockerrunVersion": "1",
+      #       "Image": {
+      #         "Name": "${{ env.DOCKER_IMAGE }}:${{ github.sha }}",
+      #         "Update": "true"
+      #       },
+      #       "Ports": [
+      #         {
+      #           "ContainerPort": "3000"
+      #         }
+      #       ]
+      #     }
+      #     EOF
 
 
-      # 10. Package deployment file
-      - name: Create deployment package
-        run: zip deploy.zip Dockerrun.aws.json
+      # # 10. Package deployment file
+      # - name: Create deployment package
+      #   run: zip deploy.zip Dockerrun.aws.json
 
 
-      # 11. Upload deployment package to AWS S3
-      - name: Upload deployment package
-        run: |
-          BUCKET=$(aws elasticbeanstalk create-storage-location \
-            --query S3Bucket \
-            --output text)
+      # # 11. Upload deployment package to AWS S3
+      # - name: Upload deployment package
+      #   run: |
+      #     BUCKET=$(aws elasticbeanstalk create-storage-location \
+      #       --query S3Bucket \
+      #       --output text)
 
-          aws s3 cp deploy.zip \
-            s3://$BUCKET/student-management-system-${{ github.sha }}.zip
+      #     aws s3 cp deploy.zip \
+      #       s3://$BUCKET/student-management-system-${{ github.sha }}.zip
 
-          echo "EB_BUCKET=$BUCKET" >> $GITHUB_ENV
-
-
-      # 12. Create new Elastic Beanstalk application version
-      - name: Create Elastic Beanstalk version
-        run: |
-          aws elasticbeanstalk create-application-version \
-            --application-name "${{ env.EB_APPLICATION_NAME }}" \
-            --version-label "${{ github.sha }}" \
-            --source-bundle \
-            S3Bucket="${{ env.EB_BUCKET }}",S3Key="student-management-system-${{ github.sha }}.zip"
+      #     echo "EB_BUCKET=$BUCKET" >> $GITHUB_ENV
 
 
-      # 13. Deploy new version to Elastic Beanstalk
-      - name: Deploy to Elastic Beanstalk
-        run: |
-          aws elasticbeanstalk update-environment \
-            --environment-name "${{ env.EB_ENVIRONMENT_NAME }}" \
-            --version-label "${{ github.sha }}"
+      # # 12. Create new Elastic Beanstalk application version
+      # - name: Create Elastic Beanstalk version
+      #   run: |
+      #     aws elasticbeanstalk create-application-version \
+      #       --application-name "${{ env.EB_APPLICATION_NAME }}" \
+      #       --version-label "${{ github.sha }}" \
+      #       --source-bundle \
+            # S3Bucket="${{ env.EB_BUCKET }}",S3Key="student-management-system-${{ github.sha }}.zip"
+
+
+      # # 13. Deploy new version to Elastic Beanstalk
+      # - name: Deploy to Elastic Beanstalk
+      #   run: |
+      #     aws elasticbeanstalk update-environment \
+      #       --environment-name "${{ env.EB_ENVIRONMENT_NAME }}" \
+      #       --version-label "${{ github.sha }}"
