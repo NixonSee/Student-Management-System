@@ -10,7 +10,7 @@ permissions:
   id-token: write
 
 env:
-  DOCKER_IMAGE: nixonsee/student-management-system
+  DOCKER_IMAGE: gin26/student-management-system
   AWS_REGION: ap-southeast-1
   EB_APPLICATION_NAME: student-management-system
   EB_ENVIRONMENT_NAME: student-management-system-env
