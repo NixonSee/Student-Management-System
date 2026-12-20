@@ -1,0 +1,60 @@
+/* Lecturer-only analytics layout. Shared colors and typography come from PortalShell. */
+.dashboard { container-type: inline-size; display: flex; flex-direction: column; gap: 20px; min-width: 0; width: 100%; }
+.breadcrumb { display: flex; align-items: center; gap: 9px; color: var(--sms-muted); font-size: 12px; margin-bottom: 0; }
+.pageIntro { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
+.title { color: var(--sms-ink); font-size: clamp(27px, 3vw, 34px); font-weight: 750; line-height: 1.2; letter-spacing: -.04em; margin: 0; }
+.subtitle { color: var(--sms-muted); font-size: 14px; line-height: 1.5; margin-top: 4px; }
+.metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 13px; }
+.chartGrid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 17px; }
+.chartPanel { padding: 18px 20px; border-radius: 12px; }
+.chartTitle { color: var(--sms-ink); font-weight: 720; font-size: 18px; line-height: 1.35; letter-spacing: -.02em; }
+.chartHeader { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 9px; margin-bottom: 16px; }
+.chartLegend { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; font-size: 12px; color: var(--sms-muted); }
+.legendItem { display: flex; align-items: center; gap: 6px; }
+.swatch { width: 11px; height: 11px; border-radius: 3px; flex: 0 0 auto; }
+.savedSwatch { background: var(--sms-brand); }
+.remainingSwatch { background: #e5dbf8; }
+.courseRows { display: flex; flex-direction: column; gap: 20px; padding: 10px 0; }
+.courseRow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 11px; align-items: center; }
+.courseName { font-weight: 600; font-size: 13px; line-height: 1.35; color: var(--sms-ink); }
+.courseName:hover { color: var(--sms-brand-dark); text-decoration: underline; }
+.courseValue { color: var(--sms-ink); font-size: 12px; font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
+.courseValue span { color: var(--sms-muted); font-weight: 500; }
+.courseBar { grid-column: 1 / -1; grid-row: 2; position: relative; display: flex; height: 29px; border-radius: 7px; background: #e5dbf8; overflow: hidden; min-width: 0; }
+.savedSegment, .remainingSegment { min-width: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; white-space: nowrap; font-size: 12px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.savedSegment { background: var(--sms-brand); color: white; }
+.remainingSegment { background: #e5dbf8; color: #493473; }
+.ring { position: relative; width: 168px; aspect-ratio: 1; margin: 10px auto 14px; border-radius: 50%; }
+.ringHole { position: absolute; inset: 23%; border-radius: 50%; background: var(--sms-surface); display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 1px; }
+.ringValue { color: var(--sms-ink); font-size: 30px; font-weight: 750; line-height: 1.08; letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
+.ringLabel { color: var(--sms-muted); font-size: 11px; }
+.statusLegend { display: flex; flex-direction: column; gap: 0; margin-top: 6px; }
+.statusLegendRow { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 0; border-top: 1px solid var(--sms-border); color: var(--sms-ink); font-size: 13px; }
+.statusLegendRow:first-child { border-top: none; }
+.statusValue { display: flex; align-items: baseline; gap: 9px; font-variant-numeric: tabular-nums; }
+.statusValue strong { min-width: 18px; text-align: right; font-weight: 700; }
+.statusValue span { color: var(--sms-muted); font-size: 11px; min-width: 27px; text-align: right; }
+.attentionPanel { border-radius: 12px; overflow: hidden; }
+.attentionHeader { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; padding: 16px 20px; gap: 12px; }
+.attentionTable { min-width: 690px; }
+.attentionTable th { background: #f5f1fb; padding: 10px 16px; }
+.attentionTable td { padding: 11px 16px; }
+.attentionLink { display: inline-flex; align-items: center; gap: 5px; color: var(--sms-brand-dark); font-size: 13px; font-weight: 650; white-space: nowrap; }
+.attentionLink:hover { text-decoration: underline; }
+@container (min-width: 810px) {
+  .metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .chartGrid { grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); }
+}
+@container (min-width: 1070px) {
+  .courseRow { grid-template-columns: minmax(110px, 145px) minmax(70px, 1fr) auto; }
+  .courseBar { grid-column: 2; grid-row: 1; }
+  .courseValue { grid-column: 3; grid-row: 1; }
+  .courseRows { padding-top: 22px; gap: 30px; }
+  .chartPanel { padding: 20px 22px; }
+  .ring { width: 184px; }
+}
+@container (max-width: 370px) {
+  .metrics { grid-template-columns: minmax(0, 1fr); }
+  .chartPanel { padding: 16px; }
+  .attentionHeader { padding: 15px 16px; }
+}
