@@ -1,8 +1,5 @@
-// This is your Prisma schema file,
-// learn more about it in the docs: https://pris.ly/d/prisma-schema
-
-// Get a free hosted Postgres database in seconds: `npx create-db`
-
+// Shared Student Management System schema.
+// Physical table and column names follow SMS_Final_Database_Collection_FINAL_CHECKED.xlsx.
 generator client {
   provider = "prisma-client"
   output   = "../src/generated/prisma"
@@ -10,4 +7,228 @@ generator client {
 
 datasource db {
   provider = "postgresql"
+}
+
+enum UserRole {
+  ADMIN
+  LECTURER
+  STUDENT
+}
+
+enum UserStatus {
+  ACTIVE
+  DISABLED
+}
+
+enum StudentStatus {
+  ACTIVE
+  INACTIVE
+  GRADUATED
+  SUSPENDED
+}
+
+enum Gender {
+  MALE
+  FEMALE
+  OTHER
+  PREFER_NOT_TO_SAY
+}
+
+enum LecturerStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum AssessmentType {
+  ASSIGNMENT
+  QUIZ
+  TEST
+  PROJECT
+  FINAL_EXAM
+}
+
+enum AssessmentStatus {
+  DRAFT
+  SUBMITTED
+  RELEASED
+}
+
+enum ResultStatus {
+  DRAFT
+  PUBLISHED
+}
+
+enum ResultOutcome {
+  PASS
+  FAIL
+}
+
+// Shared authentication and lecturer assignment.
+model Users {
+  id           String     @id @default(cuid())
+  email        String     @unique
+  passwordHash String
+  role         UserRole
+  status       UserStatus @default(ACTIVE)
+  createdAt    DateTime   @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime   @updatedAt @db.Timestamptz(3)
+
+  student              Student?
+  lecturer             Lecturers?
+  registeredEnrolments Enrolments[] @relation("RegisteredBy")
+  publishedResults     Result[]     @relation("PublishedBy")
+
+  @@index([role, status])
+}
+
+model Lecturers {
+  id         String         @id @default(cuid())
+  userId     String         @unique
+  staffId    String         @unique
+  firstName  String
+  lastName   String
+  department String?
+  status     LecturerStatus @default(ACTIVE)
+  createdAt  DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime       @updatedAt @db.Timestamptz(3)
+
+  user                 Users             @relation(fields: [userId], references: [id], onDelete: Restrict)
+  courseAssignments    CourseLecturers[]
+  submittedAssessments Assessments[]     @relation("SubmittedBy")
+
+  @@index([status])
+}
+
+model CourseLecturers {
+  id         String   @id @default(cuid())
+  courseId   String
+  lecturerId String
+  assignedAt DateTime @default(now()) @db.Timestamptz(3)
+
+  course   Courses   @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  lecturer Lecturers @relation(fields: [lecturerId], references: [id], onDelete: Restrict)
+
+  @@unique([courseId, lecturerId])
+  @@index([lecturerId])
+}
+
+// Member A: student registration and profile.
+model Student {
+  id           String        @id @default(cuid())
+  userId       String        @unique
+  studentId    String        @unique
+  firstName    String
+  lastName     String
+  contactEmail String?
+  phoneNumber  String?
+  dateOfBirth  DateTime?     @db.Date
+  gender       Gender?
+  address      String?
+  programme    String
+  intake       String
+  yearOfStudy  Int
+  status       StudentStatus @default(ACTIVE)
+  createdAt    DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime      @updatedAt @db.Timestamptz(3)
+
+  user       Users        @relation(fields: [userId], references: [id], onDelete: Restrict)
+  enrolments Enrolments[]
+
+  @@index([programme, intake, status])
+  @@index([status])
+}
+
+// Member B: course offerings and registration.
+model Courses {
+  id          String @id @default(cuid())
+  code        String
+  name        String
+  credits     Int?
+  semester    String
+  groupNumber Int    @default(1)
+
+  enrolments          Enrolments[]
+  lecturerAssignments CourseLecturers[]
+  assessments         Assessments[]
+
+  @@unique([code, semester, groupNumber])
+  @@index([semester])
+}
+
+model Enrolments {
+  id             String   @id @default(cuid())
+  studentId      String
+  courseId       String
+  registeredById String
+  registeredAt   DateTime @default(now()) @db.Timestamptz(3)
+
+  student      Student @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  course       Courses @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  registeredBy Users   @relation("RegisteredBy", fields: [registeredById], references: [id], onDelete: Restrict)
+  marks        Marks[]
+  result       Result?
+
+  @@unique([studentId, courseId])
+  @@index([courseId])
+  @@index([registeredById])
+}
+
+// Member D: lecturer assessment setup and mark submission/release.
+model Assessments {
+  id            String           @id @default(cuid())
+  courseId      String
+  name          String
+  type          AssessmentType
+  maxMark       Decimal          @db.Decimal(7, 2)
+  weight        Decimal          @db.Decimal(5, 2)
+  status        AssessmentStatus @default(DRAFT)
+  createdAt     DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime         @updatedAt @db.Timestamptz(3)
+  submittedAt   DateTime?        @db.Timestamptz(3)
+  releasedAt    DateTime?        @db.Timestamptz(3)
+  submittedById String?
+
+  course      Courses    @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  submittedBy Lecturers? @relation("SubmittedBy", fields: [submittedById], references: [id], onDelete: Restrict)
+  marks       Marks[]
+
+  @@index([courseId, status])
+  @@index([status])
+  @@index([submittedById])
+}
+
+model Marks {
+  id           String   @id @default(cuid())
+  assessmentId String
+  enrolmentId  String
+  score        Decimal? @db.Decimal(7, 2)
+  updatedAt    DateTime @updatedAt @db.Timestamptz(3)
+
+  assessment Assessments @relation(fields: [assessmentId], references: [id], onDelete: Restrict)
+  enrolment  Enrolments  @relation(fields: [enrolmentId], references: [id], onDelete: Restrict)
+
+  @@unique([assessmentId, enrolmentId])
+  @@index([enrolmentId])
+}
+
+// Member C: final course result and publication; never edited by the lecturer module.
+model Result {
+  id              String         @id @default(cuid())
+  enrolmentId     String         @unique
+  finalPercentage Decimal?       @db.Decimal(5, 2)
+  grade           String?
+  outcome         ResultOutcome?
+  status          ResultStatus   @default(DRAFT)
+  calculatedAt    DateTime?      @db.Timestamptz(3)
+  publishedAt     DateTime?      @db.Timestamptz(3)
+  publishedById   String?
+  createdAt       DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime       @updatedAt @db.Timestamptz(3)
+  remarks         String?        @db.VarChar(255)
+
+  enrolment   Enrolments @relation(fields: [enrolmentId], references: [id], onDelete: Restrict)
+  publishedBy Users?     @relation("PublishedBy", fields: [publishedById], references: [id], onDelete: Restrict)
+
+  @@index([status])
+  @@index([publishedById])
 }
