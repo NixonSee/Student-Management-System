@@ -232,3 +232,6 @@
 @media (prefers-reduced-motion: reduce) {
   .primaryButton, .secondaryButton { transition: none; }
 }
+
+.signOutButton { border: 1px solid var(--sms-border); border-radius: 8px; color: var(--sms-brand-dark); background: var(--sms-surface); font-size: 12px; font-weight: 650; padding: 8px 12px; cursor: pointer; white-space: nowrap; }
+.signOutButton:hover { background: var(--sms-tint); }

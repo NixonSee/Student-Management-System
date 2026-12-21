@@ -5,16 +5,15 @@ import PortalIcon from "@/components/shared/PortalIcon";
 import PortalMetric from "@/components/shared/PortalMetric";
 import ui from "@/components/shared/portal-theme.module.css";
 import styles from "./overview.module.css";
-import { courses } from "@/lib/lecturer/mock-data";
 import { buildOverviewSummary } from "@/lib/lecturer/portal-summary";
-import { useLecturerDemo } from "./LecturerDemoProvider";
 import AssessmentStatusBadge from "./AssessmentStatusBadge";
 
 const statusColors = { DRAFT: "#e5a217", SUBMITTED: "#3183df", RELEASED: "#2e9b55" } as const;
 const statusLabels = { DRAFT: "Draft", SUBMITTED: "Submitted", RELEASED: "Released" } as const;
 
-export default function LecturerOverview() {
-  const { assessments, marks } = useLecturerDemo();
+import type { Course, Assessment, Mark } from "@/lib/lecturer/types";
+
+export default function LecturerOverview({ courses, assessments, marks }: { courses: Course[]; assessments: Assessment[]; marks: Mark[] }) {
   const summary = buildOverviewSummary(assessments, courses, marks);
   const assessmentTotal = summary.rows.length;
   const statuses = (["DRAFT", "SUBMITTED", "RELEASED"] as const).map((status) => ({

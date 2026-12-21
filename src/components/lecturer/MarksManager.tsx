@@ -1,48 +1,33 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import ui from "@/components/shared/portal-theme.module.css";
 import PortalIcon from "@/components/shared/PortalIcon";
 import PortalMetric from "@/components/shared/PortalMetric";
 import { assessMarkCompletion, formatMarkDate } from "./mark-display";
-import { useLecturerDemo } from "./LecturerDemoProvider";
+import { changeMarksAction } from "@/lib/lecturer/server/actions";
 import AssessmentStatusBadge from "./AssessmentStatusBadge";
-import { assessmentTypeLabels, type Assessment, type Course, type RosterEntry } from "@/lib/lecturer/types";
+import { assessmentTypeLabels, type Assessment, type Course, type RosterEntry, type Mark, type MarkEntries } from "@/lib/lecturer/types";
 import { inspectMarkEntries, toMarkEntries, validateScore } from "@/lib/lecturer/mark-validation";
 import type { MarkAction } from "@/lib/lecturer/mark-workflow";
 
-export default function MarksManager({ course, assessmentId, roster }: {
-  course: Course;
-  assessmentId: string;
-  roster: RosterEntry[];
-}) {
-  const { assessments } = useLecturerDemo();
-  const assessment = assessments.find((item) => item.id === assessmentId && item.courseId === course.id);
-  if (!assessment) return (
-    <section className={`${ui.panel} p-6 space-y-4`}>
-      <h1 className={ui.heading}>Assessment unavailable</h1>
-      <p className={ui.muted}>This assessment is not in the current demo session. Demo assessments are reset when the page is refreshed.</p>
-      <Link href={`/lecturer/marks/${course.id}`} className={ui.secondaryButton}>Back to assessments</Link>
-    </section>
-  );
-  return <MarkEntryForm course={course} assessment={assessment} roster={roster} />;
-}
-
-function MarkEntryForm({ course, assessment, roster }: {
+export default function MarksManager({ course, assessment, roster, marks }: {
   course: Course;
   assessment: Assessment;
   roster: RosterEntry[];
+  marks: Mark[];
 }) {
-  const { marks, pendingEntries, editScore, discardEdits, performMarkAction } = useLecturerDemo();
+  const [pendingEntries, setPendingEntries] = useState<MarkEntries>({});
+  const [busy, setBusy] = useState(false);
   const [search, setSearch] = useState("");
   const [onlyRemaining, setOnlyRemaining] = useState(false);
   const [feedback, setFeedback] = useState<{ error: boolean; message: string } | null>(null);
 
   const editable = assessment.status === "DRAFT";
   const savedEntries = toMarkEntries(marks, assessment.id);
-  const entries = editable ? { ...savedEntries, ...pendingEntries[assessment.id] } : savedEntries;
-  const changed = Object.entries(pendingEntries[assessment.id] ?? {}).some(([key, value]) => value !== (savedEntries[key] ?? ""));
+  const entries = editable ? { ...savedEntries, ...pendingEntries } : savedEntries;
+  const changed = editable && Object.entries(pendingEntries).some(([key, value]) => value !== (savedEntries[key] ?? ""));
   const checked = inspectMarkEntries(entries, roster, assessment.maxMark);
   const canSubmit = roster.length > 0 && checked.entered === roster.length;
   const completedPercentage = assessMarkCompletion(checked.entered, roster.length);
@@ -53,19 +38,38 @@ function MarkEntryForm({ course, assessment, roster }: {
     return matches && (!onlyRemaining || !savedEntries[entry.enrolmentId]);
   });
 
-  function runAction(action: MarkAction) {
-    if (action === "submit" && !window.confirm("Submit all marks? This assessment will become read-only.")) return;
-    if (action === "release" && !window.confirm("Release these submitted marks? They will become available for the results module after database integration.")) return;
+  useEffect(() => {
+    if (!changed) return;
+    function warn(event: BeforeUnloadEvent) { event.preventDefault(); }
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [changed]);
 
-    const result = performMarkAction(course.id, assessment.id, action);
-    if (!result.ok) {
-      setFeedback({ error: true, message: result.error });
+  async function runAction(action: MarkAction) {
+    if (busy) return;
+    if (action === "submit" && !window.confirm("Submit all marks? This assessment will become read-only.")) return;
+    if (action === "release" && !window.confirm("Release these submitted marks? They will become available to the results module.")) return;
+
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const delta = Object.fromEntries(Object.entries(pendingEntries).filter(([id, value]) => value !== (savedEntries[id] ?? "")));
+      const result = await changeMarksAction(course.id, assessment.id, action, action === "release" ? {} : delta);
+      if (!result.ok) {
+        setFeedback({ error: true, message: result.error });
+        return;
+      }
+      setPendingEntries({});
+    } catch {
+      setFeedback({ error: true, message: "Unable to confirm the update. Refresh and check the saved marks." });
       return;
+    } finally {
+      setBusy(false);
     }
     const messages: Record<MarkAction, string> = {
-      save: "Draft marks saved for this demo session.",
+      save: "Draft marks saved.",
       submit: "All marks submitted successfully. This assessment is now locked.",
-      release: "Submitted marks are now Released in this demo session.",
+      release: "Submitted marks released successfully.",
     };
     setFeedback({ error: false, message: messages[action] });
     if (action !== "save") setOnlyRemaining(false);
@@ -137,23 +141,23 @@ function MarkEntryForm({ course, assessment, roster }: {
           )}
         </div>
         {feedback && <p role={feedback.error ? "alert" : "status"} className={`rounded-lg px-4 py-3 text-sm ${feedback.error ? "bg-red-50 text-red-800" : "bg-emerald-50 text-emerald-800"}`}>{feedback.message}</p>}
-        {editable && changed && <p className={`text-xs ${ui.muted}`}>Edits stay in this demo during navigation. Save your draft before submitting. Refreshing resets all demo data.</p>}
+        {editable && changed && <p className={`text-xs ${ui.muted}`}>Save your draft before leaving this page. Only saved marks persist.</p>}
         <div className="flex flex-wrap items-center justify-end gap-3">
           {editable && (
             <>
               {changed && (
-                <button type="button" className={ui.secondaryButton} onClick={() => {
+                <button type="button" className={ui.secondaryButton} disabled={busy} onClick={() => {
                   if (window.confirm("Discard unsaved edits to this assessment?")) {
-                    discardEdits(assessment.id);
+                    setPendingEntries({});
                     setFeedback(null);
                   }
                 }}>Discard edits</button>
               )}
-              <button type="button" className={`${ui.secondaryButton} disabled:cursor-not-allowed disabled:opacity-50`} disabled={checked.invalid > 0 || !roster.length} onClick={() => runAction("save")}>Save draft</button>
-              <button type="button" className={ui.primaryButton} disabled={!canSubmit} onClick={() => runAction("submit")}>Submit marks</button>
+              <button type="button" className={`${ui.secondaryButton} disabled:cursor-not-allowed disabled:opacity-50`} disabled={busy || checked.invalid > 0 || !roster.length} onClick={() => runAction("save")}>Save draft</button>
+              <button type="button" className={ui.primaryButton} disabled={busy || !canSubmit} onClick={() => runAction("submit")}>Submit marks</button>
             </>
           )}
-          {assessment.status === "SUBMITTED" && <button type="button" className={ui.primaryButton} disabled={!canSubmit} onClick={() => runAction("release")}>Release marks</button>}
+          {assessment.status === "SUBMITTED" && <button type="button" className={ui.primaryButton} disabled={busy || !canSubmit} onClick={() => runAction("release")}>Release marks</button>}
         </div>
       </section>
 
@@ -193,7 +197,7 @@ function MarkEntryForm({ course, assessment, roster }: {
                           <label htmlFor={scoreId} className="sr-only">Score for {entry.studentName} ({entry.studentNumber})</label>
                           <input id={scoreId} className={`${ui.field} ${ui.scoreField} tabular-nums ${error ? "!border-red-500" : ""}`} type="text" inputMode="decimal" autoComplete="off" value={value} placeholder="—"
                             aria-invalid={Boolean(error)} aria-describedby={error ? `${scoreId}-error` : undefined}
-                            onChange={(event) => { editScore(assessment.id, entry.enrolmentId, event.target.value); setFeedback(null); }} />
+                            disabled={busy} onChange={(event) => { const value = event.target.value; setPendingEntries((previous) => ({ ...previous, [entry.enrolmentId]: value })); setFeedback(null); }} />
                           {error && <p id={`${scoreId}-error`} className="mt-1 text-xs text-red-700">{error}</p>}
                         </div>
                       ) : <span className="tabular-nums">{value || "—"}</span>}
@@ -207,7 +211,7 @@ function MarkEntryForm({ course, assessment, roster }: {
                   </tr>
                 );
               })}
-              {!visible.length && <tr><td colSpan={5} className={`text-center ${ui.muted}`}>No students match these filters.</td></tr>}
+              {!visible.length && <tr><td colSpan={5} className={`text-center ${ui.muted}`}>{roster.length ? "No students match these filters." : "No students are enrolled in this course yet."}</td></tr>}
             </tbody>
           </table>
         </div>
@@ -215,8 +219,8 @@ function MarkEntryForm({ course, assessment, roster }: {
         <div className={`px-6 py-4 flex flex-wrap items-center justify-between gap-3 text-xs ${ui.muted}`}>
           <span role="status">Showing {visible.length} of {roster.length} enrolled students</span>
           {editable && visible.length > 8 && <div className="flex flex-wrap gap-2">
-            <button type="button" className={`${ui.secondaryButton} disabled:cursor-not-allowed disabled:opacity-50`} disabled={checked.invalid > 0 || !roster.length} onClick={() => { runAction("save"); }}>Save draft</button>
-            <button type="button" className={ui.primaryButton} disabled={!canSubmit} onClick={() => runAction("submit")}>Submit marks</button>
+            <button type="button" className={`${ui.secondaryButton} disabled:cursor-not-allowed disabled:opacity-50`} disabled={busy || checked.invalid > 0 || !roster.length} onClick={() => { runAction("save"); }}>Save draft</button>
+            <button type="button" className={ui.primaryButton} disabled={busy || !canSubmit} onClick={() => runAction("submit")}>Submit marks</button>
           </div>}
         </div>
       </section>

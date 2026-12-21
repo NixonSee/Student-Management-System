@@ -5,8 +5,8 @@ import ui from "@/components/shared/portal-theme.module.css";
 import PortalIcon from "@/components/shared/PortalIcon";
 import PortalMetric from "@/components/shared/PortalMetric";
 import { useState, type FormEvent } from "react";
-import { useLecturerDemo } from "./LecturerDemoProvider";
-import { assessmentTypes, assessmentTypeLabels, type Course } from "@/lib/lecturer/types";
+import { createAssessmentAction } from "@/lib/lecturer/server/actions";
+import { assessmentTypes, assessmentTypeLabels, type Course, type Assessment, type Mark } from "@/lib/lecturer/types";
 import AssessmentStatusBadge from "./AssessmentStatusBadge";
 import { totalWeight, validateAssessment, type AssessmentInput } from "@/lib/lecturer/assessment-validation";
 
@@ -14,8 +14,7 @@ const initialInput: AssessmentInput = { name: "", type: "ASSIGNMENT", maxMark: "
 
 const inputClass = ui.field;
 
-export default function AssessmentManager({ course }: { course: Course }) {
-  const { assessments, marks, addAssessment } = useLecturerDemo();
+export default function AssessmentManager({ course, assessments, marks }: { course: Course; assessments: Assessment[]; marks: Mark[] }) {
   const courseAssessments = assessments.filter((item) => item.courseId === course.id);
   const usedWeight = totalWeight(courseAssessments);
   const [search, setSearch] = useState("");
@@ -29,20 +28,33 @@ export default function AssessmentManager({ course }: { course: Course }) {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  const [busy, setBusy] = useState(false);
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (busy) return;
     const result = validateAssessment(input, courseAssessments);
     if (!result.ok) {
       setError(result.error);
       return;
     }
-    addAssessment({ ...result.value, id: "demo-" + crypto.randomUUID(), courseId: course.id, status: "DRAFT" });
+    setBusy(true);
+    setError("");
+    try {
+      const saved = await createAssessmentAction(course.id, input);
+      if (!saved.ok) { setError(saved.error); return; }
+    } catch {
+      setError("Unable to confirm the save. Refresh and check the assessment list.");
+      return;
+    } finally {
+      setBusy(false);
+    }
     setInput(initialInput);
     setSearch("");
     setStatusFilter("all");
     setError("");
     setFormOpen(false);
-    setMessage("Assessment added to this demo session.");
+    setMessage("Assessment created successfully.");
   }
 
   return (
@@ -88,9 +100,9 @@ export default function AssessmentManager({ course }: { course: Course }) {
           <h2 className="text-lg font-semibold">Create assessment</h2>
           <p className="mt-1 text-sm text-slate-600">New assessments start in Draft status.</p>
           <form onSubmit={handleSubmit} noValidate className="mt-5 space-y-5">
-            <div className="grid gap-4 sm:grid-cols-2">
+            <fieldset disabled={busy} className="grid gap-4 sm:grid-cols-2">
               <label className="text-sm font-medium">Assessment name
-                <input required autoFocus className={inputClass} value={input.name} onChange={(e) => setInput({ ...input, name: e.target.value })} placeholder="e.g. Assignment 2" />
+                <input required maxLength={255} autoFocus className={inputClass} value={input.name} onChange={(e) => setInput({ ...input, name: e.target.value })} placeholder="e.g. Assignment 2" />
               </label>
               <label className="text-sm font-medium">Assessment type
                 <select className={inputClass} value={input.type} onChange={(e) => setInput({ ...input, type: e.target.value })}>
@@ -103,11 +115,11 @@ export default function AssessmentManager({ course }: { course: Course }) {
               <label className="text-sm font-medium">Weight (%)
                 <input required type="number" min="0.01" max={100 - usedWeight} step="0.01" className={inputClass} value={input.weight} onChange={(e) => setInput({ ...input, weight: e.target.value })} placeholder="30" />
               </label>
-            </div>
+            </fieldset>
             {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm font-medium text-red-800">{error}</p>}
             <div className="flex flex-wrap justify-end gap-3 border-t border-slate-100 pt-4">
-              <button type="button" onClick={() => { setInput(initialInput); setError(""); setFormOpen(false); }} className={ui.secondaryButton}>Cancel</button>
-              <button type="submit" className={ui.primaryButton}>Create draft</button>
+              <button type="button" disabled={busy} onClick={() => { setInput(initialInput); setError(""); setFormOpen(false); }} className={ui.secondaryButton}>Cancel</button>
+              <button type="submit" disabled={busy} className={ui.primaryButton}>{busy ? "Creating…" : "Create draft"}</button>
             </div>
           </form>
         </section>

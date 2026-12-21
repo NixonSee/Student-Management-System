@@ -1,5 +1,7 @@
 import CourseCatalog from "@/components/lecturer/CourseCatalog";
+import { getLecturerWorkspace } from "@/lib/lecturer/server/workspace";
 
-export default function LecturerMarksPage() {
-  return <CourseCatalog/>;
+export default async function LecturerMarksPage() {
+  const { courses, assessments } = await getLecturerWorkspace();
+  return <CourseCatalog courses={courses} assessments={assessments} />;
 }

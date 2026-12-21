@@ -4,14 +4,12 @@ import Link from "next/link";
 import { useState } from "react";
 import PortalIcon from "@/components/shared/PortalIcon";
 import ui from "@/components/shared/portal-theme.module.css";
-import { courses } from "@/lib/lecturer/mock-data";
 import { totalWeight } from "@/lib/lecturer/assessment-validation";
-import { useLecturerDemo } from "./LecturerDemoProvider";
 
-const semesters = [...new Set(courses.map((course) => course.semester))];
+import type { Course, Assessment } from "@/lib/lecturer/types";
 
-export default function CourseCatalog() {
-  const { assessments } = useLecturerDemo();
+export default function CourseCatalog({ courses, assessments }: { courses: Course[]; assessments: Assessment[] }) {
+  const semesters = [...new Set(courses.map((course) => course.semester))];
   const [search, setSearch] = useState("");
   const [semester, setSemester] = useState("all");
   const query = search.trim().toLowerCase();
@@ -69,7 +67,7 @@ export default function CourseCatalog() {
             </article>
           );
         })}
-        {!filtered.length && <p className={`${ui.panel} p-6 text-sm ${ui.muted}`}>No courses match your filters.</p>}
+        {!filtered.length && <p className={`${ui.panel} p-6 text-sm ${ui.muted}`}>{courses.length ? "No courses match your filters." : "No courses have been assigned to you yet."}</p>}
       </section>
       <p role="status" className={`text-xs ${ui.muted}`}>Showing {filtered.length} of {courses.length} courses</p>
     </>

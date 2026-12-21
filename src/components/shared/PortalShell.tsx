@@ -14,12 +14,14 @@ export type PortalNavGroup = {
 };
 
 export default function PortalShell({
-  role, homeHref, groups, demoNotice, children,
+  role, homeHref, groups, demoNotice, accountName, signOutAction, children,
 }: {
   role: "Admin" | "Lecturer" | "Student";
   homeHref: string;
   groups: PortalNavGroup[];
   demoNotice?: string;
+  accountName?: string;
+  signOutAction?: () => Promise<void>;
   children: ReactNode;
 }) {
   const pathname = usePathname();
@@ -42,6 +44,7 @@ export default function PortalShell({
         </div>
         <div className={styles.topbarEnd}>
           {demoNotice && <span className={styles.demoNote}>{demoNotice}</span>}
+          {signOutAction && <form action={signOutAction}><button className={styles.signOutButton} type="submit">Sign out</button></form>}
         </div>
       </header>
 
@@ -86,7 +89,7 @@ export default function PortalShell({
         <div className={styles.sidebarFooter}>
           <span className={styles.roleAvatar} aria-hidden="true">{role[0]}</span>
           <span className={styles.roleDetails}>
-            <span className="block text-sm font-semibold">{role} portal</span>
+            <span className="block text-sm font-semibold">{accountName ?? `${role} portal`}</span>
             <span className={`block text-xs ${styles.muted}`}>Academic workspace</span>
           </span>
         </div>
