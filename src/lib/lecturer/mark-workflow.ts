@@ -15,8 +15,8 @@ export type MarkActionResult =
   | { ok: true; state: MarkState }
   | { ok: false; error: string };
 
-// Pure demo workflow. The server implementation must load the assigned lecturer,
-// assessment and roster from PostgreSQL, authorize the request, then write atomically.
+// Pure workflow rules. The server service loads the assigned lecturer, assessment
+// and roster from PostgreSQL, authorizes the request, and writes atomically.
 export function applyMarkAction(state: MarkState, request: MarkRequest, roster: RosterEntry[]): MarkActionResult {
   const assessment = state.assessments.find((item) => item.id === request.assessmentId && item.courseId === request.courseId);
   if (!assessment) return { ok: false, error: "Assessment not found for this course." };

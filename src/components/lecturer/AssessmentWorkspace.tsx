@@ -5,18 +5,15 @@ import { useState } from "react";
 import PortalIcon from "@/components/shared/PortalIcon";
 import PortalMetric from "@/components/shared/PortalMetric";
 import ui from "@/components/shared/portal-theme.module.css";
-import { courses } from "@/lib/lecturer/mock-data";
-import { assessmentTypeLabels, type AssessmentStatus } from "@/lib/lecturer/types";
+import { assessmentTypeLabels, type AssessmentStatus, type Course, type Assessment, type Mark } from "@/lib/lecturer/types";
 import { buildAssessmentRows } from "@/lib/lecturer/portal-summary";
-import { useLecturerDemo } from "./LecturerDemoProvider";
 import AssessmentStatusBadge from "./AssessmentStatusBadge";
 
 const filters: { value: "all" | AssessmentStatus; label: string }[] = [
   { value: "all", label: "All" }, { value: "DRAFT", label: "Draft" }, { value: "SUBMITTED", label: "Submitted" }, { value: "RELEASED", label: "Released" },
 ];
 
-export default function AssessmentWorkspace({ mode }: { mode: "assessments" | "submissions" }) {
-  const { assessments, marks } = useLecturerDemo();
+export default function AssessmentWorkspace({ mode, courses, assessments, marks }: { mode: "assessments" | "submissions"; courses: Course[]; assessments: Assessment[]; marks: Mark[] }) {
   const [search, setSearch] = useState("");
   const [courseId, setCourseId] = useState("all");
   const [status, setStatus] = useState<"all" | AssessmentStatus>("all");
