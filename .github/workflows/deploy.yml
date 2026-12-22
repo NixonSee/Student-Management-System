@@ -11,7 +11,7 @@ permissions:
 
 env:
   DOCKER_IMAGE: gin26/student-management-system
-  AWS_REGION: ap-southeast-1
+  AWS_REGION: ap-southeast-2
   EB_APPLICATION_NAME: student-management-system
   EB_ENVIRONMENT_NAME: student-management-system-env
 
