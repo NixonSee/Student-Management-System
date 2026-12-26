@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import ui from "@/components/shared/portal-theme.module.css";
+import styles from "./marks-manager.module.css";
 import PortalIcon from "@/components/shared/PortalIcon";
 import PortalMetric from "@/components/shared/PortalMetric";
 import { assessMarkCompletion, formatMarkDate } from "./mark-display";
@@ -77,58 +78,76 @@ export default function MarksManager({ course, assessment, roster, marks }: {
 
   return (
     <>
-      <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-2 text-sm">
-        <Link href="/lecturer/marks" className={`${ui.brandText} font-medium hover:underline`}>My courses</Link>
-        <span aria-hidden="true" className="text-slate-400">/</span>
-        <Link href={`/lecturer/marks/${course.id}`} className={`${ui.brandText} font-medium hover:underline`}>{course.code}</Link>
-        <span aria-hidden="true" className="text-slate-400">/</span>
-        <span aria-current="page" className={ui.muted}>Marks</span>
-      </nav>
-      <section className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <div className="flex flex-wrap items-center gap-3">
-            <h1 className={ui.heading}>{assessment.name}</h1>
-            <AssessmentStatusBadge status={assessment.status} />
+      <header className={styles.pageHeader}>
+        <nav aria-label="Breadcrumb">
+          <ol className={styles.breadcrumb}>
+            <li><Link href="/lecturer/marks" className={styles.breadcrumbLink}>My Courses</Link></li>
+            <li className={styles.breadcrumbItem}>
+              <PortalIcon name="chevron" size={13} className={styles.breadcrumbChevron}/>
+              <Link href={`/lecturer/marks/${course.id}`} className={styles.breadcrumbLink}>{course.code}</Link>
+            </li>
+            <li className={styles.breadcrumbItem}>
+              <PortalIcon name="chevron" size={13} className={styles.breadcrumbChevron}/>
+              <span aria-current="page">Mark entry</span>
+            </li>
+          </ol>
+        </nav>
+        <div className={styles.headerMain}>
+          <div className={styles.headerContext}>
+            <div className={styles.titleRow}>
+              <h1 className={styles.assessmentTitle}>{assessment.name}</h1>
+              <AssessmentStatusBadge status={assessment.status}/>
+            </div>
+            <div className={styles.courseContext}>
+              <span className={styles.courseName}><PortalIcon name="course" size={17}/>{course.name}</span>
+              <ul className={styles.courseMeta} aria-label="Course and assessment details">
+                <li>Group {course.groupNumber}</li>
+                <li>{course.semester}</li>
+                <li>{assessmentTypeLabels[assessment.type]}</li>
+              </ul>
+            </div>
           </div>
-          <p className="mt-2 font-semibold">{course.name}</p>
-          <p className={`mt-1 text-sm ${ui.muted}`}>{course.code} · Group {course.groupNumber} · {assessmentTypeLabels[assessment.type]}</p>
+          <Link href={`/lecturer/marks/${course.id}`} className={`${ui.secondaryButton} ${styles.backLink}`}>
+            <PortalIcon name="arrow" size={16} className={styles.backIcon}/> Back to assessments
+          </Link>
         </div>
-        <Link href={`/lecturer/marks/${course.id}`} className={ui.secondaryButton}>← Assessments</Link>
+      </header>
+
+      <section className={ui.metricGrid} aria-label="Mark summary">
+        <PortalMetric label="Maximum mark" tone="blue" value={assessment.maxMark} icon="marks" compact/>
+        <PortalMetric label="Assessment weight" value={`${assessment.weight}%`} icon="assessments" compact/>
+        <PortalMetric label="Mark entry progress" tone="teal" value={`${checked.entered} / ${roster.length}`} icon="check" compact
+          caption={`${checked.missing} missing · ${checked.invalid} invalid`}
+          progress={{ value: completedPercentage, label: "Valid marks entered" }}/>
       </section>
 
-      <section className="grid gap-4 sm:grid-cols-3" aria-label="Mark summary">
-        <PortalMetric label="Maximum mark" value={assessment.maxMark} icon="marks"/>
-        <PortalMetric label="Assessment weight" value={`${assessment.weight}%`} icon="assessments"/>
-        <article className={`${ui.panel} ${ui.metric}`}>
-          <div className="flex justify-between gap-2 items-center"><p className={`text-sm font-medium ${ui.muted}`}>Mark entry progress</p><span className={ui.metricIcon}><PortalIcon name="check"/></span></div>
-          <p className={ui.metricValue}>{checked.entered}<span className={`text-lg ${ui.muted}`}> / {roster.length}</span></p>
-          <progress aria-label="Valid marks entered" value={completedPercentage} max={100} className={`mt-2 ${ui.progress}`} />
-          <p className={`mt-2 text-xs ${ui.muted}`}>{checked.missing} missing · {checked.invalid} invalid</p>
-        </article>
-      </section>
-
-      <section className={`${ui.panel} ${ui.actionPanel} p-5 sm:p-6 space-y-4`} aria-label="Submission controls">
-        <ol aria-label="Submission workflow" className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs font-semibold">
-          {(["DRAFT", "SUBMITTED", "RELEASED"] as const).map((stage, index) => {
-            const current = stage === assessment.status;
-            const completed = index < ["DRAFT", "SUBMITTED", "RELEASED"].indexOf(assessment.status);
-            return <li key={stage} aria-current={current ? "step" : undefined} className="flex items-center gap-2">
-              {index > 0 && <PortalIcon name="arrow" className={ui.muted} size={14}/>}
-              <span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 ${current ? "bg-violet-700 text-white" : completed ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600"}`}>
-                {completed && <PortalIcon name="check" size={13}/>}
-                {stage === "DRAFT" ? "Draft" : stage === "SUBMITTED" ? "Submitted" : "Released"}
-              </span>
-            </li>;
-          })}
-        </ol>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="text-lg font-semibold">
+      <section className={`${ui.panel} ${styles.workflowPanel}`} aria-label="Submission controls">
+        <div className={styles.workflowTop}>
+          <ol aria-label="Submission workflow" className={styles.workflowSteps}>
+            {(["DRAFT", "SUBMITTED", "RELEASED"] as const).map((stage, index) => {
+              const current = stage === assessment.status;
+              const completed = index < ["DRAFT", "SUBMITTED", "RELEASED"].indexOf(assessment.status);
+              return <li key={stage} aria-current={current ? "step" : undefined} className="flex items-center gap-2">
+                {index > 0 && <PortalIcon name="arrow" className={ui.muted} size={14}/>}
+                <span className={`${styles.workflowStep} ${current ? styles.stepCurrent : completed ? styles.stepComplete : styles.stepWaiting}`}>
+                  {completed && <PortalIcon name="check" size={13}/>}
+                  {stage === "DRAFT" ? "Draft" : stage === "SUBMITTED" ? "Submitted" : "Released"}
+                </span>
+              </li>;
+            })}
+          </ol>
+          {editable && (
+            <span role="status" className={`${ui.badge} ${changed ? ui.draft : styles.saveState}`}>{changed ? "Unsaved changes" : "No unsaved changes"}</span>
+          )}
+        </div>
+        <div className={styles.workflowBody}>
+          <div className={styles.workflowCopy}>
+            <h2 className="text-base font-semibold">
               {editable ? "Draft marks" : assessment.status === "SUBMITTED" ? "Submitted marks" : "Released marks"}
             </h2>
             <p className={`mt-1 text-sm ${ui.muted}`}>
               {editable
-                ? "Enter valid marks for every enrolled student before submitting. Blank marks are allowed in a draft."
+                ? "Save marks at any time. All enrolled students must have valid marks before submission."
                 : assessment.status === "SUBMITTED"
                   ? "Marks are locked. You can now release the submitted assessment."
                   : "This assessment is released and read-only."}
@@ -136,42 +155,49 @@ export default function MarksManager({ course, assessment, roster, marks }: {
             {assessment.submittedAt && <p className={`mt-2 text-xs ${ui.muted}`}>Submitted: {formatMarkDate(assessment.submittedAt)}</p>}
             {assessment.releasedAt && <p className={`mt-1 text-xs ${ui.muted}`}>Released: {formatMarkDate(assessment.releasedAt)}</p>}
           </div>
-          {editable && (
-            <span role="status" className={`${ui.badge} ${changed ? ui.draft : ui.released}`}>{changed ? "Unsaved changes" : "No unsaved changes"}</span>
-          )}
+          {(editable || assessment.status === "SUBMITTED") && <div className={styles.workflowActions}>
+            {editable && (
+              <>
+                {changed && (
+                  <button type="button" className={ui.secondaryButton} disabled={busy} onClick={() => {
+                    if (window.confirm("Discard unsaved edits to this assessment?")) {
+                      setPendingEntries({});
+                      setFeedback(null);
+                    }
+                  }}>Discard edits</button>
+                )}
+                <button type="button" className={`${ui.secondaryButton} disabled:cursor-not-allowed disabled:opacity-50`} disabled={busy || checked.invalid > 0 || !roster.length} onClick={() => runAction("save")}>Save draft</button>
+                <button type="button" className={ui.primaryButton} disabled={busy || !canSubmit} onClick={() => runAction("submit")}>Submit marks</button>
+              </>
+            )}
+            {assessment.status === "SUBMITTED" && <button type="button" className={ui.primaryButton} disabled={busy || !canSubmit} onClick={() => runAction("release")}>Release marks</button>}
+          </div>}
         </div>
-        {feedback && <p role={feedback.error ? "alert" : "status"} className={`rounded-lg px-4 py-3 text-sm ${feedback.error ? "bg-red-50 text-red-800" : "bg-emerald-50 text-emerald-800"}`}>{feedback.message}</p>}
         {editable && changed && <p className={`text-xs ${ui.muted}`}>Save your draft before leaving this page. Only saved marks persist.</p>}
-        <div className="flex flex-wrap items-center justify-end gap-3">
-          {editable && (
-            <>
-              {changed && (
-                <button type="button" className={ui.secondaryButton} disabled={busy} onClick={() => {
-                  if (window.confirm("Discard unsaved edits to this assessment?")) {
-                    setPendingEntries({});
-                    setFeedback(null);
-                  }
-                }}>Discard edits</button>
-              )}
-              <button type="button" className={`${ui.secondaryButton} disabled:cursor-not-allowed disabled:opacity-50`} disabled={busy || checked.invalid > 0 || !roster.length} onClick={() => runAction("save")}>Save draft</button>
-              <button type="button" className={ui.primaryButton} disabled={busy || !canSubmit} onClick={() => runAction("submit")}>Submit marks</button>
-            </>
-          )}
-          {assessment.status === "SUBMITTED" && <button type="button" className={ui.primaryButton} disabled={busy || !canSubmit} onClick={() => runAction("release")}>Release marks</button>}
-        </div>
+        {feedback && <p role={feedback.error ? "alert" : "status"} className={`rounded-lg px-3 py-2 text-sm ${feedback.error ? "bg-red-50 text-red-800" : "bg-emerald-50 text-emerald-800"}`}>{feedback.message}</p>}
       </section>
 
       <section className={`${ui.panel} overflow-hidden`}>
-        <div className={`${ui.panelHeading} flex flex-wrap items-center justify-between gap-4`}>
-          <div>
-            <h2 className="text-lg font-semibold">Student marks</h2>
+        <div className={`${ui.panelHeading} ${styles.tableToolbar}`}>
+          <div className={styles.tableTitle}>
+            <h2 className="text-base font-semibold">Student marks</h2>
             <p className={`mt-1 text-xs ${ui.muted}`}>Score out of {assessment.maxMark} · Up to 2 decimal places</p>
           </div>
-          <div className="flex flex-wrap items-center gap-4">
-            {editable && <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="accent-violet-700" checked={onlyRemaining} onChange={(event) => setOnlyRemaining(event.target.checked)} /> Missing saved marks only</label>}
-            <div className={ui.search}>
+          <div className={styles.tableFilters} role="group" aria-label="Student mark filters">
+            {editable && (
+              <div className={styles.filterControl}>
+                <label htmlFor="saved-mark-filter" className="sr-only">Filter students by saved marks</label>
+                <select className={`${ui.field} ${styles.filterSelect}`} id="saved-mark-filter" value={onlyRemaining ? "missing" : "all"}
+                  onChange={(event) => setOnlyRemaining(event.target.value === "missing")}>
+                  <option value="all">All students</option>
+                  <option value="missing">Missing saved marks</option>
+                </select>
+              </div>
+            )}
+            <div className={styles.searchControl}>
               <label htmlFor="student-search" className="sr-only">Search students</label>
-              <input className={ui.field} id="student-search" type="search" placeholder="Search student ID or name" value={search} onChange={(event) => setSearch(event.target.value)} />
+              <PortalIcon name="search" size={17} className={styles.searchIcon}/>
+              <input className={`${ui.field} ${styles.searchInput}`} id="student-search" type="search" placeholder="Search student ID or name" value={search} onChange={(event) => setSearch(event.target.value)} />
             </div>
           </div>
         </div>

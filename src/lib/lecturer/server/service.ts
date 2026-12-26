@@ -1,7 +1,7 @@
 // Internal database service. Only call through authenticated server code.
 // userId must come from a verified server session, never a submitted form or URL.
 import { Prisma, type PrismaClient } from "../../../generated/prisma/client";
-import { validateAssessment, type AssessmentInput } from "../assessment-validation";
+import { canManageAssessment, validateAssessment, type AssessmentInput } from "../assessment-validation";
 import { applyMarkAction, type MarkAction } from "../mark-workflow";
 import { type Assessment, type Course, type Mark, type MarkEntries, type RosterEntry } from "../types";
 
@@ -58,6 +58,27 @@ async function requireAssignment(tx: Tx, lecturerId: string, courseId: string) {
     where: { courseId_lecturerId: { courseId, lecturerId } }, select: { id: true },
   });
   if (!assignment) throw new LecturerServiceError("NOT_FOUND", "Course is unavailable.");
+}
+
+function requireAssessmentInput(input: AssessmentInput) {
+    if (!input || typeof input.name !== "string" || typeof input.type !== "string"
+      || typeof input.maxMark !== "string" || typeof input.weight !== "string" || input.name.length > 255) {
+      throw new LecturerServiceError("INVALID", "Invalid assessment details (name: maximum 255 characters).");
+    }
+}
+
+async function requireManageableAssessment(tx: Tx, userId: string, courseId: string, assessmentId: string) {
+  const lecturer = await requireLecturer(tx, userId);
+  await requireAssignment(tx, lecturer.id, courseId);
+  if (typeof assessmentId !== "string" || !assessmentId.trim()) {
+    throw new LecturerServiceError("NOT_FOUND", "Assessment is unavailable.");
+  }
+  const row = await tx.assessments.findFirst({ where: { id: assessmentId, courseId }, select: assessmentSelect });
+  if (!row) throw new LecturerServiceError("NOT_FOUND", "Assessment is unavailable.");
+  const recorded = await tx.marks.count({ where: { assessmentId, score: { not: null } } });
+  if (!canManageAssessment(row.status, recorded > 0)) {
+    throw new LecturerServiceError("INVALID", "Only draft assessments without recorded scores can be edited or deleted.");
+  }
 }
 
 async function serializable<T>(db: PrismaClient, work: (tx: Tx) => Promise<T>): Promise<T> {
@@ -120,10 +141,7 @@ export function createLecturerService(db: PrismaClient) {
   }
 
   async function createAssessment(userId: string, courseId: string, input: AssessmentInput): Promise<Assessment> {
-    if (!input || typeof input.name !== "string" || typeof input.type !== "string"
-      || typeof input.maxMark !== "string" || typeof input.weight !== "string" || input.name.length > 255) {
-      throw new LecturerServiceError("INVALID", "Invalid assessment details (name: maximum 255 characters).");
-    }
+    requireAssessmentInput(input);
     return serializable(db, async (tx) => {
       const lecturer = await requireLecturer(tx, userId);
       await requireAssignment(tx, lecturer.id, courseId);
@@ -132,6 +150,36 @@ export function createLecturerService(db: PrismaClient) {
       if (!validated.ok) throw new LecturerServiceError("INVALID", validated.error);
       const row = await tx.assessments.create({ data: { courseId, ...validated.value }, select: assessmentSelect });
       return assessmentDTO(row);
+    });
+  }
+
+  async function updateAssessment(userId: string, courseId: string, assessmentId: string, input: AssessmentInput): Promise<Assessment> {
+    requireAssessmentInput(input);
+    return serializable(db, async (tx) => {
+      await requireManageableAssessment(tx, userId, courseId, assessmentId);
+      const others = await tx.assessments.findMany({
+        where: { courseId, id: { not: assessmentId } }, select: { weight: true },
+      });
+      const validated = validateAssessment(input, others.map((item) => ({ weight: item.weight.toNumber() })));
+      if (!validated.ok) throw new LecturerServiceError("INVALID", validated.error);
+      const changed = await tx.assessments.updateMany({
+        where: { id: assessmentId, courseId, status: "DRAFT", marks: { none: { score: { not: null } } } },
+        data: validated.value,
+      });
+      if (changed.count !== 1) throw new LecturerServiceError("CONFLICT", "Assessment changed. Refresh and try again.");
+      return assessmentDTO(await tx.assessments.findUniqueOrThrow({ where: { id: assessmentId }, select: assessmentSelect }));
+    });
+  }
+
+  async function deleteAssessment(userId: string, courseId: string, assessmentId: string): Promise<void> {
+    return serializable(db, async (tx) => {
+      await requireManageableAssessment(tx, userId, courseId, assessmentId);
+      // Remove only empty placeholder rows. Restrict FK and transaction protect recorded marks.
+      await tx.marks.deleteMany({ where: { assessmentId, score: null } });
+      const deleted = await tx.assessments.deleteMany({
+        where: { id: assessmentId, courseId, status: "DRAFT", marks: { none: { score: { not: null } } } },
+      });
+      if (deleted.count !== 1) throw new LecturerServiceError("CONFLICT", "Assessment changed. Refresh and try again.");
     });
   }
 
@@ -185,5 +233,5 @@ export function createLecturerService(db: PrismaClient) {
     });
   }
 
-  return { getWorkspace, createAssessment, changeMarks };
+  return { getWorkspace, createAssessment, updateAssessment, deleteAssessment, changeMarks };
 }

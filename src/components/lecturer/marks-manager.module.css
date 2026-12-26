@@ -1,0 +1,62 @@
+/* Scoped to mark entry. Shared portal tokens preserve the neutral theme. */
+/* Compact page header: context and navigation without an extra card. */
+.pageHeader { display: flex; flex-direction: column; gap: 13px; min-width: 0; padding-bottom: 3px; }
+.breadcrumb { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; font-size: 12px; line-height: 1.4; color: var(--sms-muted); }
+.breadcrumbItem { display: inline-flex; align-items: center; gap: 7px; min-width: 0; }
+.breadcrumbChevron { flex: 0 0 auto; transform: rotate(-90deg); color: #94a3b8; }
+.breadcrumbLink { color: var(--sms-muted); text-decoration: none; font-weight: 500; overflow-wrap: anywhere; }
+.breadcrumbLink:hover { color: var(--sms-brand-dark); text-decoration: underline; }
+.breadcrumb [aria-current="page"] { color: var(--sms-ink); font-weight: 600; }
+.headerMain { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px 20px; }
+.headerContext { flex: 1 1 340px; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.titleRow { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-width: 0; }
+.assessmentTitle { font-size: clamp(25px, 2.5vw, 31px); color: var(--sms-ink); font-weight: 750; letter-spacing: -.035em; line-height: 1.18; overflow-wrap: anywhere; min-width: 0; }
+.courseContext { display: flex; align-items: center; flex-wrap: wrap; gap: 7px 13px; min-width: 0; }
+.courseName { display: inline-flex; align-items: center; gap: 6px; color: #334155; font-size: 13px; font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+.courseName svg { flex: 0 0 auto; color: var(--sms-muted); }
+.courseMeta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 12px; color: var(--sms-muted); }
+.courseMeta li { display: inline-flex; align-items: center; gap: 10px; }
+.courseMeta li + li::before { content: ""; width: 3px; height: 3px; background: #94a3b8; border-radius: 50%; }
+.backLink { margin-inline-start: auto; white-space: nowrap; }
+.backIcon { transform: rotate(180deg); }
+@media (max-width: 540px) {
+  .headerContext { flex-basis: 100%; }
+  .backLink { margin-inline-start: 0; }
+}
+.workflowPanel {
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  border-radius: 12px;
+}
+.workflowTop, .workflowBody {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.workflowTop { padding-bottom: 12px; border-bottom: 1px solid var(--sms-border); }
+.workflowSteps { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; font-size: 12px; font-weight: 600; }
+.workflowStep { display: inline-flex; align-items: center; gap: 5px; padding: 6px 11px; border-radius: 7px; }
+.stepCurrent { background: var(--sms-tint); color: var(--sms-brand-dark); }
+.stepComplete { background: #dcf4ee; color: #146454; }
+.stepWaiting, .saveState { background: var(--sms-neutral); color: #475569; }
+.workflowCopy { flex: 1 1 340px; min-width: 0; }
+.workflowActions { margin-inline-start: auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+.tableToolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding: 16px 20px; }
+.tableTitle { flex: 1 1 200px; min-width: 0; }
+.tableFilters { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 10px; margin-inline-start: auto; min-width: 0; max-width: 100%; }
+.filterControl { width: 180px; max-width: 100%; min-width: 0; }
+.searchControl { position: relative; width: 256px; max-width: 100%; min-width: 0; }
+.filterSelect.filterSelect, .searchInput.searchInput { margin-top: 0; min-height: 38px; }
+.searchInput.searchInput { padding-inline-start: 36px; }
+.searchIcon { position: absolute; inset-inline-start: 12px; top: 50%; transform: translateY(-50%); color: var(--sms-muted); pointer-events: none; }
+@media (max-width: 720px) {
+  .workflowPanel, .tableToolbar { padding: 14px 16px; }
+  .workflowCopy { flex-basis: 100%; }
+  .tableFilters { width: 100%; }
+  .filterControl { flex: 1 1 145px; width: auto; }
+  .searchControl { flex: 1 1 210px; width: auto; }
+}

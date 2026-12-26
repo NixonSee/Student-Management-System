@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { validateAssessment, totalWeight } from "../../src/lib/lecturer/assessment-validation";
+import { validateAssessment, totalWeight, canManageAssessment } from "../../src/lib/lecturer/assessment-validation";
 
 const valid = { name: "Assignment 2", type: "ASSIGNMENT", maxMark: "100", weight: "30" };
 
@@ -35,4 +35,13 @@ test("course weight cannot exceed 100 percent", () => {
 test("fractional weights sum accurately", () => {
   assert.equal(totalWeight([{ weight: 33.33 }, { weight: 33.33 }, { weight: 33.34 }]), 100);
   assert.equal(validateAssessment({ ...valid, weight: "33.34" }, [{ weight: 33.33 }, { weight: 33.33 }]).ok, true);
+});
+
+test("only unmarked drafts can be edited or deleted", () => {
+  assert.equal(canManageAssessment("DRAFT", false), true);
+  assert.equal(canManageAssessment("DRAFT", true), false);
+  assert.equal(canManageAssessment("SUBMITTED", false), false);
+  assert.equal(canManageAssessment("SUBMITTED", true), false);
+  assert.equal(canManageAssessment("RELEASED", false), false);
+  assert.equal(canManageAssessment("RELEASED", true), false);
 });

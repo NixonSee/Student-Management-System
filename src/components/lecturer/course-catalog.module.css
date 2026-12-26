@@ -1,0 +1,116 @@
+/* Local visual accents only; the shared portal theme continues to own actions,
+   progress bars, typography and layout. */
+.card[data-accent],
+.courseBadge[data-accent] {
+  --course-edge: #a78bca;
+  --course-tint: #f0eaf8;
+  --course-ink: #63459a;
+}
+
+.card[data-accent] {
+  border-block-start: 2px solid var(--course-edge);
+}
+
+.card[data-accent="blue"],
+.courseBadge[data-accent="blue"] {
+  --course-edge: #83a6cf;
+  --course-tint: #eaf1f8;
+  --course-ink: #446b9a;
+}
+
+.card[data-accent="teal"],
+.courseBadge[data-accent="teal"] {
+  --course-edge: #77aaa3;
+  --course-tint: #e8f3f0;
+  --course-ink: #366e67;
+}
+
+.card[data-accent="sand"],
+.courseBadge[data-accent="sand"] {
+  --course-edge: #b9a17b;
+  --course-tint: #f6f0e7;
+  --course-ink: #795c35;
+}
+
+.card[data-accent] .courseIcon,
+.courseBadge[data-accent] {
+  background: var(--course-tint);
+  color: var(--course-ink);
+}
+
+.group {
+  border-radius: 999px;
+}
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  background: var(--sms-neutral);
+  border-radius: 10px;
+  padding: 12px 0;
+}
+
+.stat {
+  min-width: 0;
+  padding-inline: 12px;
+}
+
+.stat + .stat {
+  border-inline-start: 1px solid var(--sms-border);
+}
+
+.statLabel {
+  color: var(--sms-muted);
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.statLabel svg { flex: 0 0 auto; }
+
+.statValue {
+  margin-top: 4px;
+  font-size: 21px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25;
+  letter-spacing: -.025em;
+  overflow-wrap: anywhere;
+}
+
+.draftLabel {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.draftDot {
+  width: 7px;
+  height: 7px;
+  flex: 0 0 7px;
+  border-radius: 50%;
+  background: #d97706;
+}
+
+.draftDot[data-empty="true"] { background: #94a3b8; }
+
+.courseName { overflow-wrap: anywhere; }
+
+@media (max-width: 390px) {
+  .stat { padding-inline: 9px; }
+}
+
+/* Small course indicator shared by the assessment and submission tables. */
+.courseBadge {
+  display: grid;
+  place-items: center;
+  flex: 0 0 32px;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+}

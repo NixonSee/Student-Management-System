@@ -42,7 +42,8 @@ export function buildOverviewSummary(assessments: Assessment[], courses: Course[
   const requiredMarks = courseProgress.reduce((sum, row) => sum + row.total, 0);
   const tasks = [
     ...rows.filter(({ assessment }) => assessment.status === "SUBMITTED"),
-    ...rows.filter(({ assessment }) => assessment.status === "DRAFT"),
+    ...rows.filter(({ assessment, entered, total }) => assessment.status === "DRAFT" && total > 0 && entered >= total),
+    ...rows.filter(({ assessment, entered, total }) => assessment.status === "DRAFT" && (total === 0 || entered < total)),
   ];
   return { rows, statusCounts, courseProgress, savedMarks, requiredMarks, tasks };
 }

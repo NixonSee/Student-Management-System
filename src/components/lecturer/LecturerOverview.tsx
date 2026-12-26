@@ -8,7 +8,7 @@ import styles from "./overview.module.css";
 import { buildOverviewSummary } from "@/lib/lecturer/portal-summary";
 import AssessmentStatusBadge from "./AssessmentStatusBadge";
 
-const statusColors = { DRAFT: "#e5a217", SUBMITTED: "#3183df", RELEASED: "#2e9b55" } as const;
+const statusColors = { DRAFT: "#e5a217", SUBMITTED: "#3183df", RELEASED: "#159a89" } as const;
 const statusLabels = { DRAFT: "Draft", SUBMITTED: "Submitted", RELEASED: "Released" } as const;
 
 import type { Course, Assessment, Mark } from "@/lib/lecturer/types";
@@ -24,7 +24,7 @@ export default function LecturerOverview({ courses, assessments, marks }: { cour
   }));
   const draftEnd = assessmentTotal ? summary.statusCounts.DRAFT / assessmentTotal * 100 : 0;
   const submittedEnd = assessmentTotal ? (summary.statusCounts.DRAFT + summary.statusCounts.SUBMITTED) / assessmentTotal * 100 : 0;
-  const ringBackground = assessmentTotal === 0 ? "#e9e5f1" :
+  const ringBackground = assessmentTotal === 0 ? "#e3e7ed" :
     `conic-gradient(${statusColors.DRAFT} 0% ${draftEnd}%, ${statusColors.SUBMITTED} ${draftEnd}% ${submittedEnd}%, ${statusColors.RELEASED} ${submittedEnd}% 100%)`;
 
   return (
@@ -38,10 +38,45 @@ export default function LecturerOverview({ courses, assessments, marks }: { cour
         <Link href="/lecturer/marks/submissions" className={ui.primaryButton}>Mark submissions <PortalIcon name="arrow" size={17}/></Link>
       </header>
       <section className={styles.metrics} aria-label="Academic summary">
-        <PortalMetric label="Assigned courses" value={courses.length} icon="course" compact/>
+        <PortalMetric label="Assigned courses" tone="blue" value={courses.length} icon="course" compact/>
         <PortalMetric label="Assessments" value={assessmentTotal} icon="assessments" compact/>
-        <PortalMetric label="Saved marks" value={`${summary.savedMarks} / ${summary.requiredMarks}`} icon="chart" compact/>
-        <PortalMetric label="Awaiting release" value={summary.statusCounts.SUBMITTED} icon="clock" compact/>
+        <PortalMetric label="Saved marks" tone="teal" value={`${summary.savedMarks} / ${summary.requiredMarks}`} icon="chart" compact/>
+        <PortalMetric label="Awaiting release" tone="amber" value={summary.statusCounts.SUBMITTED} icon="clock" compact/>
+      </section>
+
+      <section className={`${ui.panel} ${styles.attentionPanel}`} aria-labelledby="needs-attention-title">
+        <div className={styles.attentionHeader}>
+          <div className={styles.attentionTitle}>
+            <h2 id="needs-attention-title" className={styles.chartTitle}>Needs your attention</h2>
+            <span className={`${ui.badge} ${summary.tasks.length ? ui.draft : ui.released}`}>{summary.tasks.length ? `${summary.tasks.length} pending` : "All clear"}</span>
+          </div>
+          <Link href="/lecturer/marks/submissions" className={styles.attentionLink}>View all <PortalIcon name="arrow" size={15}/></Link>
+        </div>
+        {summary.tasks.length === 0 ? (
+          <p className={`px-5 pb-5 text-sm ${ui.muted}`}>No assessments currently require your attention.</p>
+        ) : (
+          <div className={ui.tableWrap}>
+            <table className={`${ui.table} ${styles.attentionTable}`}>
+              <thead><tr>{["Assessment", "Course", "Mark entry progress", "Status", "Action"].map((heading) => <th key={heading} scope="col">{heading}</th>)}</tr></thead>
+              <tbody>
+                {summary.tasks.slice(0, 4).map(({ assessment, course, entered, total, percentage, href }) => (
+                  <tr key={assessment.id}>
+                    <td className="font-semibold">{assessment.name}</td>
+                    <td>{course.name}</td>
+                    <td>
+                      <div className={styles.taskProgress}>
+                        <span className="tabular-nums whitespace-nowrap">{entered} / {total}</span>
+                        <progress className={ui.progress} value={percentage} max={100} aria-label={`Saved marks for ${assessment.name}, ${course.name}`}/>
+                      </div>
+                    </td>
+                    <td><AssessmentStatusBadge status={assessment.status}/></td>
+                    <td><Link href={href} className={`${ui.secondaryButton} ${styles.taskAction}`}>{assessment.status === "SUBMITTED" ? "Review & release" : total > 0 && entered >= total ? "Review & submit" : "Enter marks"} <PortalIcon name="arrow" size={15}/></Link></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </section>
 
       <div className={styles.chartGrid}>
@@ -55,18 +90,13 @@ export default function LecturerOverview({ courses, assessments, marks }: { cour
           </div>
           <div className={styles.courseRows}>
             {summary.courseProgress.map(({ course, total, entered, remaining, percentage }) => {
-              const savedWidth = total > 0 ? Math.min(100, entered / total * 100) : 0;
-              const remainingWidth = 100 - savedWidth;
               return (
                 <div key={course.id} className={styles.courseRow}>
                   <Link className={styles.courseName} href={`/lecturer/marks/${course.id}`}>{course.name}</Link>
-                  <div className={styles.courseBar} role="img" aria-label={`${course.name}: ${entered} saved marks, ${remaining} remaining out of ${total}`}>
-                    {total > 0 ? <>
-                      <span className={styles.savedSegment} style={{ width: `${savedWidth}%` }}>{savedWidth >= 16 ? entered : ""}</span>
-                      <span className={styles.remainingSegment} style={{ width: `${remainingWidth}%` }}>{remainingWidth >= 16 ? remaining : ""}</span>
-                    </> : <span className={`${styles.remainingSegment} w-full`}>No assessments</span>}
-                  </div>
                   <p className={styles.courseValue}>{entered} / {total} <span>({total ? `${percentage}%` : "—"})</span></p>
+                  {total > 0 ? <progress className={`${ui.progress} ${styles.courseBar}`} value={Math.min(entered, total)} max={total}
+                    aria-label={`${course.name}: ${entered} saved marks, ${remaining} remaining`}/> :
+                    <p className={styles.courseEmpty}>No assessments yet</p>}
                 </div>
               );
             })}
@@ -77,6 +107,7 @@ export default function LecturerOverview({ courses, assessments, marks }: { cour
 
         <section className={`${ui.panel} ${styles.chartPanel}`} aria-labelledby="assessment-status-title">
           <h2 id="assessment-status-title" className={styles.chartTitle}>Assessment status</h2>
+          <div className={styles.statusBody}>
           <div className={styles.ring} style={{ background: ringBackground }} role="img" aria-label={`${summary.statusCounts.DRAFT} draft, ${summary.statusCounts.SUBMITTED} submitted and ${summary.statusCounts.RELEASED} released assessments`}>
             <div className={styles.ringHole} aria-hidden="true"><span className={styles.ringValue}>{assessmentTotal}</span><span className={styles.ringLabel}>assessments</span></div>
           </div>
@@ -88,35 +119,9 @@ export default function LecturerOverview({ courses, assessments, marks }: { cour
               </li>
             ))}
           </ul>
+          </div>
         </section>
       </div>
-
-      <section className={`${ui.panel} ${styles.attentionPanel}`} aria-labelledby="needs-attention-title">
-        <div className={styles.attentionHeader}>
-          <h2 id="needs-attention-title" className={styles.chartTitle}>Needs attention</h2>
-          <Link href="/lecturer/marks/submissions" className={styles.attentionLink}>View all <PortalIcon name="arrow" size={15}/></Link>
-        </div>
-        {summary.tasks.length === 0 ? (
-          <p className={`px-5 pb-5 text-sm ${ui.muted}`}>No assessments currently require your attention.</p>
-        ) : (
-          <div className={ui.tableWrap}>
-            <table className={`${ui.table} ${styles.attentionTable}`}>
-              <thead><tr>{["Assessment", "Course", "Mark entry progress", "Status", "Action"].map((heading) => <th key={heading} scope="col">{heading}</th>)}</tr></thead>
-              <tbody>
-                {summary.tasks.slice(0, 5).map(({ assessment, course, entered, total, href }) => (
-                  <tr key={assessment.id}>
-                    <td className="font-semibold">{assessment.name}</td>
-                    <td>{course.name}</td>
-                    <td className="tabular-nums whitespace-nowrap">{entered} of {total}</td>
-                    <td><AssessmentStatusBadge status={assessment.status}/></td>
-                    <td><Link href={href} className={styles.attentionLink}>{assessment.status === "SUBMITTED" ? "Review & release" : "Enter marks"} <PortalIcon name="arrow" size={15}/></Link></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
     </div>
   );
 }

@@ -88,3 +88,16 @@ test("overview handles no assessments without invalid progress values", () => {
   assert.equal(overview.tasks.length, 0);
   assert.ok(overview.courseProgress.every(({ total, percentage }) => total === 0 && percentage === 0));
 });
+
+test("attention queue prioritises release then complete drafts then unfinished drafts", () => {
+  const course = { ...courses[0], enrolledStudents: 1 };
+  const base = initialAssessments[0];
+  const incomplete = { ...base, id: "INCOMPLETE", status: "DRAFT" as const };
+  const ready = { ...base, id: "READY", status: "DRAFT" as const };
+  const submitted = { ...base, id: "SUBMITTED", status: "SUBMITTED" as const };
+  const released = { ...base, id: "RELEASED", status: "RELEASED" as const };
+  const overview = buildOverviewSummary([incomplete, ready, submitted, released], [course], [
+    { ...initialMarks[0], assessmentId: ready.id, score: 0 },
+  ]);
+  assert.deepEqual(overview.tasks.map(row => row.assessment.id), ["SUBMITTED", "READY", "INCOMPLETE"]);
+});

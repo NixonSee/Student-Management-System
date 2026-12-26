@@ -6,7 +6,7 @@ This module uses the existing shared login, verified lecturer session and Postgr
 
 - Member A maintains students and their profiles.
 - Member B maintains course offerings, lecturer assignments and student enrolments (confirm the assignment ownership with the team).
-- Member D reads assigned courses and their enrolled students, creates assessments, stores marks, submits and releases assessment marks.
+- Member D reads assigned courses and their enrolled students, creates assessments, edits/deletes unmarked drafts, stores marks, submits and releases assessment marks.
 - Member C consumes the agreed released marks, calculates overall results and controls result publication.
 
 The lecturer workspace reads only courses assigned to the active lecturer account through CourseLecturers. All assessment and mark writes are authorized independently within the existing service. No final grades or student result slips are generated here.
@@ -18,6 +18,14 @@ The lecturer workspace reads only courses assigned to the active lecturer accoun
 - Server actions recheck the user's role and ownership, validate the input and call the existing transactional Prisma service. Successful writes invalidate the lecturer layout and pages.
 - Draft changes are persisted only after Save draft or Submit marks. Unsaved inputs are local to the current page; save before navigating away. Submitted marks are locked, and release operates on the persisted scores.
 - Existing seed fixtures and unit-test data are not used as a fallback by the lecturer UI. They remain available for isolated development and testing. Seeded records already stored in a development database will still be listed as database records until deliberately retired by the team.
+
+## Assessment management
+
+- From My Courses, open an assigned course and use the pencil or trash action beside Enter marks.
+- Only drafts without any recorded score (including zero) can be edited or deleted. Blank/null mark placeholders do not count as recorded scores. Submitted and released assessments are locked.
+- Edit preserves the assessment ID; the total weight is recalculated excluding the assessment being edited. Delete requires confirmation and removes only the chosen assessment and any of its empty mark placeholders, in a single transaction.
+- The server rechecks role, course assignment, status, recorded marks and weight rules. No migration or existing data reset is required.
+- Test with a new unused draft: edit its name and weight, reject an excessive weight, cancel deletion, confirm deletion, then refresh and check the database. Verify a draft with a saved zero and all submitted/released assessments are locked.
 
 ## Local acceptance checklist
 

@@ -1,4 +1,4 @@
-import { assessmentTypes, type Assessment, type AssessmentType } from "./types";
+import { assessmentTypes, type Assessment, type AssessmentType, type AssessmentStatus } from "./types";
 
 export type AssessmentInput = {
   name: string;
@@ -41,4 +41,9 @@ export function validateAssessment(
   }
 
   return { ok: true, value: { name, type: input.type as AssessmentType, maxMark, weight } };
+}
+
+// A saved zero is a recorded score. Null entries are not recorded scores.
+export function canManageAssessment(status: AssessmentStatus, hasRecordedScore: boolean): boolean {
+  return status === "DRAFT" && !hasRecordedScore;
 }
