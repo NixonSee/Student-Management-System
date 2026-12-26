@@ -44,7 +44,6 @@ export default function PortalShell({
         </div>
         <div className={styles.topbarEnd}>
           {demoNotice && <span className={styles.demoNote}>{demoNotice}</span>}
-          {signOutAction && <form action={signOutAction}><button className={styles.signOutButton} type="submit">Sign out</button></form>}
         </div>
       </header>
 
@@ -87,11 +86,21 @@ export default function PortalShell({
           })}
         </nav>
         <div className={styles.sidebarFooter}>
-          <span className={styles.roleAvatar} aria-hidden="true">{role[0]}</span>
-          <span className={styles.roleDetails}>
-            <span className="block text-sm font-semibold">{accountName ?? `${role} portal`}</span>
-            <span className={`block text-xs ${styles.muted}`}>Academic workspace</span>
-          </span>
+          <div className={styles.sidebarAccount}>
+            <span className={styles.roleAvatar} aria-hidden="true">{role[0]}</span>
+            <span className={styles.roleDetails}>
+              <span className="block text-sm font-semibold">{accountName ?? `${role} portal`}</span>
+              <span className={`block text-xs ${styles.muted}`}>Academic workspace</span>
+            </span>
+          </div>
+          {signOutAction && (
+            <form action={signOutAction} className={styles.signOutForm}>
+              <button className={styles.signOutButton} type="submit" aria-label="Sign out" title="Sign out">
+                <PortalIcon name="logout" className={styles.navIcon}/>
+                <span className={styles.signOutLabel}>Sign out</span>
+              </button>
+            </form>
+          )}
         </div>
       </aside>
       <main className={styles.content}>{children}</main>

@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-export type PortalIconName = "dashboard" | "course" | "assessments" | "marks" | "menu" | "chevron" | "arrow" | "students" | "check" | "clock" | "search" | "plus" | "lock" | "chart";
+export type PortalIconName = "dashboard" | "course" | "assessments" | "marks" | "menu" | "chevron" | "arrow" | "students" | "check" | "clock" | "search" | "plus" | "lock" | "chart" | "logout" | "edit" | "trash";
 
 const artwork: Record<PortalIconName, ReactNode> = {
   dashboard: <><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></>,
@@ -16,6 +16,9 @@ const artwork: Record<PortalIconName, ReactNode> = {
   search: <><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></>,
   plus: <path d="M12 5v14M5 12h14"/>,
   chart: <><path d="M5 19V12m7 7V5m7 14V9"/></>,
+  logout: <><path d="M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5M10 12h11m-4-4 4 4-4 4"/></>,
+  edit: <><path d="m15 5 4 4M4 20l4.5-1 12-12a2.8 2.8 0 0 0-4-4l-12 12z"/></>,
+  trash: <><path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"/></>,
   lock: <><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/></>,
 };
 

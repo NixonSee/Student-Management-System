@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useState } from "react";
 import PortalIcon from "@/components/shared/PortalIcon";
 import ui from "@/components/shared/portal-theme.module.css";
+import styles from "./course-catalog.module.css";
+import { courseAccent } from "@/lib/lecturer/course-accent";
 import { totalWeight } from "@/lib/lecturer/assessment-validation";
 
 import type { Course, Assessment } from "@/lib/lecturer/types";
@@ -23,7 +25,7 @@ export default function CourseCatalog({ courses, assessments }: { courses: Cours
           <h1 className={ui.heading}>My Courses</h1>
           <p className={`mt-2 text-sm ${ui.muted}`}>Manage assessments for each assigned course offering.</p>
         </div>
-        <span className={ui.term}>{courses.length} assigned courses</span>
+        <span className={`${ui.term} ${styles.group}`}>{courses.length} assigned course{courses.length === 1 ? "" : "s"}</span>
       </header>
       <section className={`${ui.panel} ${ui.filterBar} ${ui.standaloneFilter}`} aria-label="Course filters">
         <label className="text-sm font-medium">Search courses
@@ -42,24 +44,33 @@ export default function CourseCatalog({ courses, assessments }: { courses: Cours
           const weight = totalWeight(items);
           const draftCount = items.filter((item) => item.status === "DRAFT").length;
           return (
-            <article key={course.id} className={`${ui.panel} ${ui.courseCard}`}>
+            <article key={course.id} className={`${ui.panel} ${ui.courseCard} ${styles.card}`} data-accent={courseAccent(course.id)}>
               <div className="flex justify-between items-center gap-2">
-                <span className={ui.metricIcon}><PortalIcon name="course"/></span>
-                <span className={ui.term}>Group {course.groupNumber}</span>
+                <span className={`${ui.metricIcon} ${styles.courseIcon}`}><PortalIcon name="course"/></span>
+                <span className={`${ui.term} ${styles.group}`}>Group {course.groupNumber}</span>
               </div>
               <div>
                 <p className={`text-xs font-semibold ${ui.brandText}`}>{course.code}</p>
-                <h2 className={`mt-2 ${ui.courseCardTitle}`}>{course.name}</h2>
+                <h2 className={`mt-2 ${ui.courseCardTitle} ${styles.courseName}`}>{course.name}</h2>
                 <p className={`mt-2 text-xs ${ui.muted}`}>Semester {course.semester}</p>
               </div>
-              <div className="grid grid-cols-2 gap-3 rounded-xl bg-violet-50/70 p-3">
-                <div><p className={`flex items-center gap-1.5 text-xs ${ui.muted}`}><PortalIcon name="students" size={16}/> Enrolments</p><p className="font-semibold text-xl mt-1">{course.enrolledStudents}</p></div>
-                <div><p className={`flex items-center gap-1.5 text-xs ${ui.muted}`}><PortalIcon name="assessments" size={16}/> Assessments</p><p className="font-semibold text-xl mt-1">{items.length}</p></div>
+              <div className={styles.stats}>
+                <div className={styles.stat}>
+                  <p className={styles.statLabel}><PortalIcon name="students" size={16}/> Enrolments</p>
+                  <p className={styles.statValue}>{course.enrolledStudents}</p>
+                </div>
+                <div className={styles.stat}>
+                  <p className={styles.statLabel}><PortalIcon name="assessments" size={16}/> Assessments</p>
+                  <p className={styles.statValue}>{items.length}</p>
+                </div>
               </div>
               <div>
                 <div className="flex justify-between gap-2 text-xs"><span className={ui.muted}>Allocated weight</span><strong>{weight.toFixed(2)}%</strong></div>
                 <progress value={weight} max={100} className={`${ui.progress} mt-2`} aria-label={`Allocated weight of ${course.name}`}/>
-                <p className={`mt-1 text-xs ${ui.muted}`}>{draftCount} draft assessment{draftCount === 1 ? "" : "s"}</p>
+                <p className={`text-xs ${ui.muted} ${styles.draftLabel}`}>
+                  <span className={styles.draftDot} data-empty={draftCount === 0} aria-hidden="true"/>
+                  {draftCount} draft assessment{draftCount === 1 ? "" : "s"}
+                </p>
               </div>
               <div className={ui.courseCardFooter}>
                 <Link href={`/lecturer/marks/${course.id}`} className={`${ui.primaryButton} w-full`}>Manage assessments <PortalIcon name="arrow" size={16}/></Link>

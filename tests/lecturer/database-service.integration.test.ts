@@ -9,7 +9,7 @@ import { createLecturerService, LecturerServiceError } from "../../src/lib/lectu
 // Unique fixture IDs isolate this run. Never run this test against sms_db or production.
 const testUrl = process.env.SMS_TEST_DATABASE_URL;
 
-test("Prisma lecturer service: access checks, persisted draft, submit and release", {
+test("Prisma lecturer service: access checks, assessment management, persisted draft, submit and release", {
   skip: !testUrl && "Set SMS_TEST_DATABASE_URL to an isolated local sms_test database",
 }, async () => {
   const parsed = new URL(testUrl!);
@@ -68,24 +68,56 @@ test("Prisma lecturer service: access checks, persisted draft, submit and releas
     const assessment = await service.createAssessment(users[0], courses[0], input);
     await assert.rejects(service.createAssessment(users[0], courses[0], input), rejected("INVALID"));
     const enrolment = id("enrolment-0");
+    const extra = await service.createAssessment(users[0], courses[0], { ...input, name: "Extra quiz", weight: "40" });
+    const edit = { name: "Revised quiz", type: "QUIZ", maxMark: "20", weight: "40" };
+    await assert.rejects(service.updateAssessment(users[1], courses[0], extra.id, edit), rejected("NOT_FOUND"));
+    await assert.rejects(service.deleteAssessment(users[2], courses[0], extra.id), rejected("FORBIDDEN"));
+    await assert.rejects(service.deleteAssessment(users[4], courses[0], extra.id), rejected("FORBIDDEN"));
+    await assert.rejects(service.deleteAssessment(users[1], courses[0], extra.id), rejected("NOT_FOUND"));
+    await assert.rejects(service.updateAssessment(users[0], courses[0], extra.id, { ...edit, weight: "40.01" }), rejected("INVALID"));
+    await assert.rejects(service.updateAssessment(users[0], courses[0], extra.id, { ...edit, maxMark: "0" }), rejected("INVALID"));
+    const updated = await service.updateAssessment(users[0], courses[0], extra.id, edit);
+    assert.equal(updated.id, extra.id);
+    assert.equal(updated.name, "Revised quiz");
+    assert.equal(updated.maxMark, 20);
+    assert.equal(updated.weight, 40);
+    assert.equal(updated.type, "QUIZ");
+    assert.equal(updated.status, "DRAFT");
+    assert.equal((await db.assessments.findUniqueOrThrow({ where: { id: extra.id } })).name, "Revised quiz");
+    // Saving a blank score may create a null placeholder; it is safe to remove.
+    await service.changeMarks(users[0], courses[0], extra.id, "save", { [enrolment]: "" });
+    assert.equal(await db.marks.count({ where: { assessmentId: extra.id, score: { not: null } } }), 0);
+    await service.deleteAssessment(users[0], courses[0], extra.id);
+    assert.equal(await db.assessments.count({ where: { id: extra.id } }), 0);
+    assert.equal(await db.marks.count({ where: { assessmentId: extra.id } }), 0);
+    await assert.rejects(service.deleteAssessment(users[0], courses[0], extra.id), rejected("NOT_FOUND"));
+    const replacement = await service.createAssessment(users[0], courses[0], { ...edit, weight: "40" });
+    await service.deleteAssessment(users[0], courses[0], replacement.id);
+
     await assert.rejects(service.changeMarks(users[1], courses[0], assessment.id, "save", { [enrolment]: "50" }), rejected("NOT_FOUND"));
     await assert.rejects(service.changeMarks(users[0], courses[0], assessment.id, "save", { [id("enrolment-1")]: "50" }), rejected("INVALID"));
     await assert.rejects(service.changeMarks(users[0], courses[0], assessment.id, "submit", {}), rejected("INVALID"));
     await assert.rejects(service.changeMarks(users[0], courses[0], assessment.id, "save", { [enrolment]: "100.01" }), rejected("INVALID"));
     assert.equal(await db.marks.count({ where: { assessmentId: assessment.id } }), 0);
     await service.changeMarks(users[0], courses[0], assessment.id, "save", { [enrolment]: "0" });
+    await assert.rejects(service.updateAssessment(users[0], courses[0], assessment.id, edit), rejected("INVALID"));
+    await assert.rejects(service.deleteAssessment(users[0], courses[0], assessment.id), rejected("INVALID"));
     const draft = await service.getWorkspace(users[0]);
     assert.equal(draft.marks.find((mark) => mark.assessmentId === assessment.id)?.score, 0);
     await assert.rejects(service.changeMarks(users[0], courses[0], assessment.id, "release", {}), rejected("INVALID"));
     await service.changeMarks(users[0], courses[0], assessment.id, "save", { [enrolment]: "84.25" });
     const submitted = await service.changeMarks(users[0], courses[0], assessment.id, "submit", {});
     assert.equal(submitted.assessment.status, "SUBMITTED");
+    await assert.rejects(service.updateAssessment(users[0], courses[0], assessment.id, edit), rejected("INVALID"));
+    await assert.rejects(service.deleteAssessment(users[0], courses[0], assessment.id), rejected("INVALID"));
     assert.equal(submitted.assessment.submittedById, id("profile-0"));
     assert.ok(submitted.assessment.submittedAt);
     assert.equal(submitted.marks[0].score, 84.25);
     await assert.rejects(service.changeMarks(users[0], courses[0], assessment.id, "save", { [enrolment]: "90" }), rejected("INVALID"));
     const released = await service.changeMarks(users[0], courses[0], assessment.id, "release", { [enrolment]: "99" });
     assert.equal(released.assessment.status, "RELEASED");
+    await assert.rejects(service.updateAssessment(users[0], courses[0], assessment.id, edit), rejected("INVALID"));
+    await assert.rejects(service.deleteAssessment(users[0], courses[0], assessment.id), rejected("INVALID"));
     assert.ok(released.assessment.releasedAt);
     assert.equal(released.marks[0].score, 84.25);
     assert.equal(await db.result.count({ where: { enrolmentId: enrolment } }), 0);

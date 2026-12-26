@@ -29,3 +29,25 @@ export async function changeMarksAction(courseId: string, assessmentId: string, 
   revalidatePath("/lecturer/marks", "layout");
   return { ok: true as const };
 }
+
+export async function updateAssessmentAction(courseId: string, assessmentId: string, input: AssessmentInput) {
+  const user = await requireRole("LECTURER");
+  try {
+    await getLecturerService().updateAssessment(user.id, courseId, assessmentId, input);
+  } catch (error) {
+    return { ok: false as const, error: error instanceof LecturerServiceError ? error.message : "Unable to update assessment. Refresh and try again." };
+  }
+  revalidatePath("/lecturer/marks", "layout");
+  return { ok: true as const };
+}
+
+export async function deleteAssessmentAction(courseId: string, assessmentId: string) {
+  const user = await requireRole("LECTURER");
+  try {
+    await getLecturerService().deleteAssessment(user.id, courseId, assessmentId);
+  } catch (error) {
+    return { ok: false as const, error: error instanceof LecturerServiceError ? error.message : "Unable to delete assessment. Refresh and check the assessment list." };
+  }
+  revalidatePath("/lecturer/marks", "layout");
+  return { ok: true as const };
+}

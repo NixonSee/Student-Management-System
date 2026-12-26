@@ -1,38 +1,31 @@
-# ABC University — Modern Minimal theme
+# ABC University — Modern Neutral theme
 
-Proposed shared design for the SMS, selected for the lecturer prototype. Ask all members to review before adopting it for other roles.
+Shared UI design for the SMS. The lecturer portal uses this theme; coordinate adoption of the shared components with the other members.
 
 ## Visual system
 
-- Primary: `#6D28D9` (buttons and active accents); hover `#5B21B6`.
-- Deep violet: `#4C1D95` (active text); lavender `#F1EAFD` (selected states).
-- Page: `#F7F7FC`; panel: `#FFFFFF`; border: `#E9E5F1`.
-- Text: `#201A35`; muted: `#625D73`.
-- Statuses: amber Draft, blue Submitted, green Released. Label status in text as well as using colour.
-- Use the existing Geist font with Arial fallback, compact data tables, 16px rounded panels, and 9px buttons.
-- The desktop sidebar runs from the top to the bottom of the viewport, with the ABC University name and Student Management System caption in the sidebar. The adjacent main header places a borderless hamburger at its leading edge, and the sidebar supports icon-only mode. Small screens start with the navigation closed and reopen it from the hamburger. Collapsible course groups, active indicators and accessible navigation labels are reusable by all roles. Only link to routes that exist.
+- Brand accent: `#6D28D9` (logo, primary buttons, focus and active navigation); hover `#5B21B6`.
+- Active navigation: `#4C1D95` text with subtle lavender `#F1EDF9`.
+- Neutral page: `#F5F6F8`; white panels and sidebar; borders `#E2E6EC`.
+- Text: `#1E293B`; muted: `#64748B`.
+- Draft: amber, Submitted: blue, Released: teal green. Include text labels, not color alone.
+- Compact horizontal KPI cards with semantic icon tones (neutral, blue, teal, amber); use rounded neutral progress tracks and restrained brand fills.
+- Prefer readable, compact tables, 12px panels and subtle borders/shadows.
+- Desktop sidebar spans viewport height, with a borderless hamburger in the header. Sign out is below the account details. Icon-only and mobile navigation keep sign-out accessible.
 
 ## Adoption
 
-Import `PortalShell` from `@/components/shared/PortalShell` in the relevant role's layout.
-Pass the role, actual home route, and navigation groups of existing pages. A group can be marked `collapsible: true`. Use `PortalIcon` and `PortalMetric` for common UI elements. Set `compact` on a metric card for a smaller horizontal icon-and-value layout. Import
-`@/components/shared/portal-theme.module.css` for reusable buttons, panels, fields,
-tables, metric cards, text and status badges. Colours are scoped to the shell.
-The lecturer layout provides demonstration-state context; other roles should use their
-own data and avoid importing lecturer mock data.
+Import `PortalShell` from `@/components/shared/PortalShell` in a role's layout.
+Pass its actual role, home route, existing navigation groups, authenticated account name and existing sign-out action. Use `PortalIcon` and `PortalMetric` for common UI elements; set `compact` for horizontal summary cards. Optional metric `tone` and `progress` props support consistent visual treatment.
 
-The shell is a presentation component, not an authentication or authorization mechanism.
-The root homepage and shared login are unchanged; team members should agree who owns
-those routes. No real account or academic information is stored in this prototype.
+Import `@/components/shared/portal-theme.module.css` for buttons, panels, fields, tables, metrics and status badges. Colors are scoped to the shell. Role landing pages and the shared login page are not redesigned here.
 
+The shell is presentation only; access control is enforced in the existing server code. The lecturer data comes from authenticated database queries. Other roles should use their own authorized queries, not lecturer fixtures.
 
 ## Lecturer overview layout
 
-The overview keeps four compact metrics (assigned courses, assessments,
-saved marks, awaiting release) and two meaningful workflow charts: marks
-saved/remaining by course and assessment status. The latter uses the same
-draft/submitted/released statuses as the mark workflow. The chart styles are
-scoped to `src/components/lecturer/overview.module.css`. The dashboard computes
-mark-entry progress from saved assessment × enrolment mark entries, not unique
-students or final course grades. Navigation collapses at small widths; charts
-and cards adapt to the available main content width.
+1. Four compact metrics: assigned courses, assessments, saved marks and awaiting release.
+2. Needs your attention: total pending count and up to four tasks. Prioritize submitted assessments awaiting release, then complete drafts ready for submission, then incomplete drafts. Released assessments are excluded.
+3. Compact saved-mark progress by course and assessment status donut with responsive legend.
+
+Progress counts saved assessment × enrolment mark entries, not unique students or final course grades. All numbers and links use the authorized database records. Chart layout is scoped to `src/components/lecturer/overview.module.css`. Cards and charts respond to the available content width; tables can scroll horizontally when necessary.
