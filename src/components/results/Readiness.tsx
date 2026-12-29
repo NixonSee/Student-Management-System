@@ -2,6 +2,7 @@ import PortalIcon from "@/components/shared/PortalIcon";
 import ui from "@/components/shared/portal-theme.module.css";
 import type { OfferingSummary } from "@/lib/results/readiness";
 import type { ModuleReview } from "@/lib/results/review";
+import DraftConfirmation from "./DraftConfirmation";
 import styles from "./results.module.css";
 
 const assessmentStates = {
@@ -9,13 +10,13 @@ const assessmentStates = {
 };
 
 const workflow = {
-  BLOCKED: "Resolve the blocking issues in the checklist before continuing.",
+  BLOCKED: "Calculation is unavailable. Review the blocking issues in the checklist.",
   READY: "All calculation requirements are satisfied. This module is ready for draft calculation.",
-  DRAFT: "Draft results are available for administrator review before publication.",
+  DRAFT: "Draft results are available for administrator review and remain hidden from students.",
   PUBLISHED: "Final results have been published and are read-only.",
 };
 
-export default function Readiness({ summary, review }: { summary: OfferingSummary; review: ModuleReview }) {
+export default function Readiness({ summary, review, version }: { summary: OfferingSummary; review: ModuleReview; version: string }) {
   const { columns, checklist, remaining } = review;
   const percent = (value: string | null) => value === null ? "Unavailable" : value + "%";
   return (
@@ -49,9 +50,13 @@ export default function Readiness({ summary, review }: { summary: OfferingSummar
         </div> : <p className={styles.empty}>No assessments have been defined.</p>}
         <div className={styles.workflow} data-status={summary.status}>
           <PortalIcon name={summary.locked ? "lock" : summary.status === "READY" ? "check" : "clock"} size={18}/>
-          <div><p>{workflow[summary.status]}</p>
+          <div><p>{summary.status === "BLOCKED" && summary.draftOperation === "recalculate"
+            ? "The released marks and roster are complete. Recalculate to correct the existing drafts."
+            : workflow[summary.status]}</p>
             {summary.locked && summary.status !== "PUBLISHED" &&
               <strong>Published results are locked. No results can be changed.</strong>}
+            <DraftConfirmation key={summary.id} courseId={summary.id} name={summary.name}
+              count={summary.enrolmentCount} operation={summary.draftOperation} version={version}/>
           </div>
         </div>
       </section>
@@ -61,6 +66,7 @@ export default function Readiness({ summary, review }: { summary: OfferingSummar
           {checklist.map(({ label, state, messages }) => (
             <li key={label}>
               <div><span>{label}</span><strong data-state={state}>{state}</strong></div>
+              {state === "Not applicable" && <p className={styles.note}>No draft results have been generated yet.</p>}
               {messages.map((message) => <p className={styles.problem} key={message}>{message}</p>)}
             </li>
           ))}

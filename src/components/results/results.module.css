@@ -92,6 +92,23 @@
 .workflow[data-status="BLOCKED"] { background: #fff6f6; color: #9f2335; }
 .workflow[data-status="BLOCKED"] svg { color: inherit; }
 .workflow strong { display: block; margin-top: 6px; }
+.draftAction { margin-top: 12px; }
+.draftAction > p:not(:empty) { margin-top: 10px; font-weight: 550; }
+.success { color: #146454; }
+.dialog {
+  margin: auto;
+  width: min(460px, calc(100% - 32px));
+  padding: 24px;
+  border-radius: 12px;
+  background: white;
+  color: var(--sms-ink);
+  overflow-wrap: anywhere;
+}
+.dialog::backdrop { background: rgb(15 23 42 / 45%); }
+.dialog p { margin-top: 12px; font-size: 14px; line-height: 1.5; color: #526177; }
+.dialogButtons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin-top: 22px; }
+.dialogButtons button[aria-disabled="true"] { cursor: wait; }
+.dialogButtons button:disabled { cursor: default; opacity: .6; }
 .checks, .chart { padding: 18px 22px; }
 .checks ul { list-style: none; margin-top: 10px; }
 .checks li { padding: 7px 0; font-size: 13px; }

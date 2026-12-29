@@ -37,7 +37,7 @@ export default async function OfferingReview({ params, searchParams }: {
         <div><dt>Enrolled students</dt><dd>{summary.enrolmentCount}</dd></div>
         <div><dt>Assessments</dt><dd>{summary.assessmentCount}</dd></div>
       </dl>
-      <Readiness summary={summary} review={review}/>
+      <Readiness summary={summary} review={review} version={detail.version}/>
       <Performance statistics={review.statistics}/>
       <StudentBreakdown key={courseId} students={review.students} columns={review.columns.map(({ name, maxMark }) => ({ name, maxMark }))}/>
     </>

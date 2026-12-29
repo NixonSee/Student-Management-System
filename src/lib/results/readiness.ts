@@ -3,6 +3,7 @@ import { gradePercentage } from "./grading";
 import { parseDecimal, type DecimalInput } from "./validation";
 
 export type OfferingStatus = "BLOCKED" | "READY" | "DRAFT" | "PUBLISHED";
+export type DraftOperation = "generate" | "recalculate";
 
 export type ReadinessInput = {
   id: string;
@@ -60,7 +61,15 @@ function checkResults(input: ReadinessInput, latestSource: number, issues: Issue
   if (covered.size !== results.length || covered.size !== roster.size || results.some((row) => !roster.has(row.enrolmentId))) {
     issues.push({ code: "RESULT_ROSTER", message: publishedCount
       ? "Published results do not match the full enrolment roster. The module is locked for review."
-      : "Draft results do not match the full enrolment roster. Review the roster and recalculate." });
+      : "Draft results do not match the full enrolment roster. Check the enrolments and existing results before recalculating." });
+  }
+
+  const registrations = new Map(enrolments.map((entry) => [entry.id, entry.registeredAt]));
+  if (results.some((row) => {
+    const registered = registrations.get(row.enrolmentId);
+    return row.status === "DRAFT" && registered && row.calculatedAt && registered > row.calculatedAt;
+  })) {
+    issues.push({ code: "RESULT_REGISTRATION", message: "A draft predates its own enrolment. Verify the student and enrolment history before recalculating." });
   }
 
   const invalid = results.some((row) => {
@@ -78,7 +87,7 @@ function checkResults(input: ReadinessInput, latestSource: number, issues: Issue
   }
   // Timestamps flag known changes without recalculating or storing fingerprints.
   if (results.some((row) => row.status === "DRAFT" && row.calculatedAt && row.calculatedAt.getTime() < latestSource)) {
-    issues.push({ code: "STALE_DRAFT", message: "Enrolments, assessments or marks changed after calculation. Review and recalculate the drafts." });
+    issues.push({ code: "STALE_DRAFT", message: "Enrolments, assessments or marks changed after calculation. The drafts need recalculation." });
   }
   return { publishedCount, draftCount };
 }
@@ -178,8 +187,13 @@ export function assessReadiness(input: ReadinessInput) {
 
   const { publishedCount, draftCount } = checkResults(input, latestSource, issues);
   const status: OfferingStatus = issues.length ? "BLOCKED" : publishedCount ? "PUBLISHED" : draftCount ? "DRAFT" : "READY";
+  // A blocked preview may have outdated calculated fields. Only those fields
+  // can be repaired, never the roster, source marks or publication details.
+  const recoverable = draftCount > 0 && issues.every(({ code }) => code === "STALE_DRAFT" || code === "INVALID_RESULT")
+    && input.results.every((row) => row.status === "DRAFT" && row.publishedAt === null && row.publishedById === null);
+  const draftOperation: DraftOperation | null = status === "READY" ? "generate" : recoverable ? "recalculate" : null;
   return {
-    id, code, name, semester, groupNumber, status, issues, warnings,
+    id, code, name, semester, groupNumber, status, issues, warnings, draftOperation, latestSource,
     enrolmentCount: enrolments.length, assessmentCount: assessments.length, releasedCount,
     totalWeight: invalidWeight ? null : totalWeight.toString(),
     releasedWeight: invalidReleasedWeight ? null : releasedWeight.toString(),

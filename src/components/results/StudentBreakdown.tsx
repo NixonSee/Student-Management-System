@@ -40,7 +40,7 @@ export default function StudentBreakdown({ students, columns }: Props) {
                     score === "Invalid" || score === "Missing" ? styles.problem : undefined}>{score}</td>)}
                 <td>{student.finalPercentage !== null ? student.finalPercentage + "%" : "Unavailable"}
                   {student.resultStatus && <small>{statusLabels[student.resultStatus]}</small>}</td>
-                <td>{student.grade ?? "—"}</td>
+                <td>{student.grade ?? "—"}{student.gradeDetails && <small>{student.gradeDetails}</small>}</td>
                 <td>{student.outcome
                   ? <span className={`${ui.badge} ${student.outcome === "PASS" ? ui.released : styles.blocked}`}>{student.outcome}</span>
                   : "—"}</td>

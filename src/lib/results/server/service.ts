@@ -1,4 +1,5 @@
 // Internal service. Only the server entry point supplies a verified session user ID.
+import { createHash } from "node:crypto";
 import { Prisma, type PrismaClient } from "../../../generated/prisma/client";
 import { assessReadiness, summarizeOfferings, type ReadinessInput } from "../readiness";
 import { dashboardPage, filterCatalog, type Lecturer, type SearchParams } from "../dashboard";
@@ -12,6 +13,15 @@ export class ReadinessServiceError extends Error {
 
 type Tx = Prisma.TransactionClient;
 type MarkRow = ReadinessInput["marks"][number] & { assessmentCourse: string; enrolmentCourse: string };
+
+export async function requireActiveAdmin(tx: Tx, userId: string) {
+  const forbidden = new ReadinessServiceError("FORBIDDEN", "An active administrator account is required.");
+  if (typeof userId !== "string" || !userId.trim()) throw forbidden;
+  const admin = await tx.users.findFirst({
+    where: { id: userId, role: "ADMIN", status: "ACTIVE" }, select: { id: true },
+  });
+  if (!admin) throw forbidden;
+}
 
 async function teachingAssignments(tx: Tx, courseId?: string) {
   const assignments = await tx.courseLecturers.findMany({
@@ -68,6 +78,7 @@ async function loadOfferings(tx: Tx, scope?: string | string[]) {
   const existing = await tx.result.findMany({
     where: ids ? { enrolment: courseFilter } : {},
     select: {
+      id: detail, updatedAt: detail,
       enrolmentId: true, status: true, finalPercentage: true, grade: true, outcome: true,
       calculatedAt: true, publishedAt: true, publishedById: true,
     },
@@ -85,6 +96,7 @@ async function loadOfferings(tx: Tx, scope?: string | string[]) {
     JOIN "Enrolments" e ON e.id = m."enrolmentId"
     WHERE (a."status" = 'RELEASED' OR a."courseId" <> e."courseId")
     ${ids ? Prisma.sql`AND (a."courseId" IN (${Prisma.join(ids)}) OR e."courseId" IN (${Prisma.join(ids)}))` : Prisma.empty}
+    ${detail ? Prisma.sql`ORDER BY m."assessmentId", m."enrolmentId"` : Prisma.empty}
   `;
   const marksByCourse = new Map<string, MarkRow[]>();
   for (const row of rows) {
@@ -100,21 +112,33 @@ async function loadOfferings(tx: Tx, scope?: string | string[]) {
     const assessments = assessmentsByCourse.get(course.id) ?? [];
     const results = course.enrolments.flatMap((entry) => resultByEnrolment.get(entry.id) ?? []);
     const summary = assessReadiness({ ...course, assessments, marks, results });
-    return { course, assessments, marks, summary, resultByEnrolment };
+    return { course, assessments, marks, summary, results, resultByEnrolment };
   });
+}
+
+export function validateCourseId(courseId: string) {
+  if (typeof courseId !== "string" || !courseId.trim() || courseId.length > 200 || /[\/\\\0]/.test(courseId)) {
+    throw new ReadinessServiceError("NOT_FOUND", "Module offering is unavailable.");
+  }
+}
+
+export async function loadOffering(tx: Tx, courseId: string) {
+  const [row] = await loadOfferings(tx, courseId);
+  if (!row) throw new ReadinessServiceError("NOT_FOUND", "Module offering is unavailable.");
+  // A temporary comparison with the open review, never stored or used for
+  // authorization. All four lists have stable ordering, including raw marks.
+  const version = createHash("sha256")
+    .update(JSON.stringify([row.course, row.assessments, row.marks, row.results]))
+    .digest("hex");
+  return { ...row, version };
 }
 
 export function createReadinessService(db: PrismaClient) {
   async function read<T>(userId: string, query: (tx: Tx) => Promise<T>): Promise<T> {
-    const forbidden = new ReadinessServiceError("FORBIDDEN", "An active administrator account is required.");
-    if (typeof userId !== "string" || !userId.trim()) throw forbidden;
     try {
       return await db.$transaction(async (tx) => {
         await tx.$executeRaw`SET TRANSACTION READ ONLY`;
-        const admin = await tx.users.findFirst({
-          where: { id: userId, role: "ADMIN", status: "ACTIVE" }, select: { id: true },
-        });
-        if (!admin) throw forbidden;
+        await requireActiveAdmin(tx, userId);
         return query(tx);
       }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
     } catch (error) {
@@ -151,14 +175,11 @@ export function createReadinessService(db: PrismaClient) {
 
   function getOffering(userId: string, courseId: string) {
     return read(userId, async (tx) => {
-      const missing = new ReadinessServiceError("NOT_FOUND", "Module offering is unavailable.");
-      if (typeof courseId !== "string" || !courseId.trim() || courseId.length > 200 || /[\/\\\0]/.test(courseId)) throw missing;
-      const [row] = await loadOfferings(tx, courseId);
-      if (!row) throw missing;
-      const { course, assessments, marks, summary, resultByEnrolment } = row;
+      validateCourseId(courseId);
+      const { course, assessments, marks, summary, resultByEnrolment, version } = await loadOffering(tx, courseId);
       const lecturers = (await teachingAssignments(tx, courseId)).get(courseId) ?? [];
       return {
-        summary,
+        summary, version,
         lecturers: lecturers.map((person) => person.name),
         enrolments: course.enrolments.map(({ id, student }) => {
           const result = resultByEnrolment.get(id);

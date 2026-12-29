@@ -1,5 +1,5 @@
 import { Prisma } from "../../generated/prisma/client";
-import { gradePercentage, gradingScale } from "./grading";
+import { getGradeDetails, gradePercentage, gradingScale } from "./grading";
 import type { OfferingSummary } from "./readiness";
 import type { OfferingDetail } from "./server/service";
 import { parseDecimal } from "./validation";
@@ -49,7 +49,9 @@ export function readinessChecklist(summary: OfferingSummary) {
     check("Scores within range", ["INVALID_SCORE"], allReleased && enrolmentCount > 0
       && !summary.missingMarkCount && !issues.some((issue) => issue.code === "INVALID_MAXIMUM")),
     check("Marks match enrolments", ["MARK_RELATIONSHIP", "DUPLICATE_MARK"], allReleased && enrolmentCount > 0),
-    check("Result records consistent", ["MIXED_RESULTS", "RESULT_ROSTER", "INVALID_RESULT"], draftCount + publishedCount > 0),
+    draftCount + publishedCount
+      ? check("Result records consistent", ["MIXED_RESULTS", "RESULT_ROSTER", "RESULT_REGISTRATION", "INVALID_RESULT"])
+      : { label: "Result records consistent", state: "Not applicable", messages: [] },
     ...(draftCount ? [check("Draft inputs unchanged", ["STALE_DRAFT"], allReleased && !summary.missingMarkCount)] : []),
   ];
 }
@@ -76,7 +78,10 @@ export function prepareReview(detail: OfferingDetail) {
       columns[index].complete++;
       return score.toString();
     });
-    return { studentNumber, name, academicStatus, scores, finalPercentage, grade, outcome, resultStatus };
+    const band = grade && getGradeDetails(grade);
+    const gradeDetails = band && band.ok && (summary.status === "DRAFT" || summary.status === "PUBLISHED")
+      ? `${band.value.gradePoint.toFixed(2)} · ${band.value.classification}` : null;
+    return { studentNumber, name, academicStatus, scores, finalPercentage, grade, gradeDetails, outcome, resultStatus };
   });
   const allocated = parseDecimal(summary.totalWeight);
   const remaining = allocated?.lte(100) ? new Prisma.Decimal(100).minus(allocated).toString() : null;

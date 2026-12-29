@@ -23,7 +23,7 @@ function fixture(): ReadinessInput {
 
 function review(): OfferingDetail {
   return {
-    summary: assessReadiness(fixture()), lecturers: ["Lecturer"],
+    summary: assessReadiness(fixture()), version: "review", lecturers: ["Lecturer"],
     assessments: [
       { id: "quiz", name: "Quiz", weight: "12.5", maxMark: "20", type: "QUIZ", status: "RELEASED", releasedAt: date.toISOString() },
       { id: "exam", name: "Exam", weight: "57.5", maxMark: "100", type: "FINAL_EXAM", status: "SUBMITTED", releasedAt: null },
@@ -92,6 +92,17 @@ test("unreleased assessments leave checks pending, with actual blockers and warn
   assert.equal(checklist.find((row) => row.label === "All assessments released")?.state, "Blocked");
   assert.equal(checklist.find((row) => row.label === "Students enrolled")?.state, "Passed");
   assert.deepEqual(checklist.flatMap((row) => row.messages), summary.issues.map((issue) => issue.message));
+});
+
+test("a ready offering has no pending checks before draft generation", () => {
+  const input = fixture();
+  input.assessments = [{ ...input.assessments[0], weight: 100 }];
+  input.marks.push({ ...input.marks[0], enrolmentId: "b" });
+  const summary = assessReadiness(input);
+  assert.equal(summary.status, "READY");
+  const checklist = readinessChecklist(summary);
+  assert.equal(checklist.find((item) => item.label === "Result records consistent")?.state, "Not applicable");
+  assert.ok(checklist.every((item) => item.state !== "Pending"));
 });
 
 for (const status of ["DRAFT", "PUBLISHED"] as const) {
