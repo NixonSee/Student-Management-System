@@ -4,14 +4,14 @@ import { parseDecimal } from "./validation";
 
 export class DraftError extends Error {}
 
-type DraftSource = Pick<ReadinessInput, "assessments" | "marks" | "results"> & {
+export type DraftSource = Pick<ReadinessInput, "assessments" | "marks" | "results"> & {
   course: Pick<ReadinessInput, "enrolments">;
   summary: OfferingSummary;
 };
 
 // The summary and records come from the same server-side readiness check.
 export function planDrafts(source: DraftSource, operation: DraftOperation, calculatedAt: Date) {
-  const { course, assessments, marks, results, summary } = source;
+  const { summary } = source;
   if (summary.locked) throw new DraftError("This offering contains published results and is locked.");
   if (operation !== "generate" && operation !== "recalculate") throw new DraftError("Invalid draft operation.");
   if (summary.draftOperation !== operation) {
@@ -24,6 +24,12 @@ export function planDrafts(source: DraftSource, operation: DraftOperation, calcu
     throw new DraftError("The source data has a future timestamp. Check the record dates before calculating.");
   }
 
+  return draftChanges(source, calculatedAt);
+}
+
+// Compare every enrolment in memory. Only the draft service may apply changes.
+export function draftChanges(source: DraftSource, calculatedAt: Date) {
+  const { course, assessments, marks, results, summary } = source;
   const scores = new Map<string, Map<string, typeof marks[number]["score"]>>();
   for (const mark of marks) {
     const row = scores.get(mark.enrolmentId) ?? new Map();
@@ -40,7 +46,8 @@ export function planDrafts(source: DraftSource, operation: DraftOperation, calcu
     const { finalPercentage, grade, outcome } = result.value;
     const previous = existing.get(enrolmentId);
     // Equal rounded percentages alone cannot clear a timestamp warning.
-    if (previous?.calculatedAt && previous.calculatedAt.getTime() >= summary.latestSource
+    if (previous?.calculatedAt && previous.calculatedAt <= calculatedAt
+      && previous.calculatedAt.getTime() >= summary.latestSource
       && parseDecimal(previous.finalPercentage)?.eq(finalPercentage)
       && previous.grade === grade && previous.outcome === outcome) return [];
     return [{ enrolmentId, finalPercentage, grade, outcome, calculatedAt }];

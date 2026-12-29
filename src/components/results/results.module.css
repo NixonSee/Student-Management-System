@@ -92,12 +92,17 @@
 .workflow[data-status="BLOCKED"] { background: #fff6f6; color: #9f2335; }
 .workflow[data-status="BLOCKED"] svg { color: inherit; }
 .workflow strong { display: block; margin-top: 6px; }
-.draftAction { margin-top: 12px; }
-.draftAction > p:not(:empty) { margin-top: 10px; font-weight: 550; }
+.actionButtons { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+.resultActions > p:not(:empty) { margin-top: 10px; font-weight: 550; }
+.publicationFacts { display: flex; flex-wrap: wrap; gap: 10px 20px; margin-top: 14px; }
+.publicationFacts dt { color: #526177; font-size: 12px; }
+.publicationFacts dd { color: var(--sms-ink); font-weight: 650; margin-top: 2px; }
 .success { color: #146454; }
 .dialog {
   margin: auto;
   width: min(460px, calc(100% - 32px));
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
   padding: 24px;
   border-radius: 12px;
   background: white;
@@ -106,8 +111,11 @@
 }
 .dialog::backdrop { background: rgb(15 23 42 / 45%); }
 .dialog p { margin-top: 12px; font-size: 14px; line-height: 1.5; color: #526177; }
+.dialog .publicationWarning { color: #85420b; background: #fff6e6; padding: 12px; border-radius: 8px; font-weight: 550; }
+.approval { display: flex; gap: 10px; align-items: start; margin-top: 16px; font-size: 14px; cursor: pointer; }
+.approval input { width: 17px; height: 17px; flex: none; margin-top: 2px; accent-color: var(--sms-brand); }
 .dialogButtons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin-top: 22px; }
-.dialogButtons button[aria-disabled="true"] { cursor: wait; }
+.dialogButtons button[aria-disabled="true"]:enabled { cursor: wait; }
 .dialogButtons button:disabled { cursor: default; opacity: .6; }
 .checks, .chart { padding: 18px 22px; }
 .checks ul { list-style: none; margin-top: 10px; }

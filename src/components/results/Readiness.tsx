@@ -1,8 +1,8 @@
 import PortalIcon from "@/components/shared/PortalIcon";
 import ui from "@/components/shared/portal-theme.module.css";
-import type { OfferingSummary } from "@/lib/results/readiness";
+import type { OfferingDetail } from "@/lib/results/server/service";
 import type { ModuleReview } from "@/lib/results/review";
-import DraftConfirmation from "./DraftConfirmation";
+import ResultActions from "./ResultActions";
 import styles from "./results.module.css";
 
 const assessmentStates = {
@@ -16,7 +16,12 @@ const workflow = {
   PUBLISHED: "Final results have been published and are read-only.",
 };
 
-export default function Readiness({ summary, review, version }: { summary: OfferingSummary; review: ModuleReview; version: string }) {
+const publicationDate = new Intl.DateTimeFormat("en-MY", {
+  dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kuala_Lumpur",
+});
+
+export default function Readiness({ detail, review }: { detail: OfferingDetail; review: ModuleReview }) {
+  const { summary, version, publication, publicationIssue } = detail;
   const { columns, checklist, remaining } = review;
   const percent = (value: string | null) => value === null ? "Unavailable" : value + "%";
   return (
@@ -55,8 +60,17 @@ export default function Readiness({ summary, review, version }: { summary: Offer
             : workflow[summary.status]}</p>
             {summary.locked && summary.status !== "PUBLISHED" &&
               <strong>Published results are locked. No results can be changed.</strong>}
-            <DraftConfirmation key={summary.id} courseId={summary.id} name={summary.name}
-              count={summary.enrolmentCount} operation={summary.draftOperation} version={version}/>
+            {summary.status === "DRAFT" && publicationIssue && <p className={styles.problem}>{publicationIssue}</p>}
+            {publication && <dl className={styles.publicationFacts}>
+              <div><dt>Published results</dt><dd>{publication.count}</dd></div>
+              <div><dt>Published by</dt><dd>{publication.publisher ?? "Unavailable"}</dd></div>
+              <div><dt>Published on</dt><dd>{publication.publishedAt
+                ? <time dateTime={publication.publishedAt}>{publicationDate.format(new Date(publication.publishedAt))} MYT</time>
+                : "Unavailable"}</dd></div>
+            </dl>}
+            <ResultActions key={summary.id} id={summary.id} name={summary.name} code={summary.code}
+              semester={summary.semester} groupNumber={summary.groupNumber} enrolmentCount={summary.enrolmentCount}
+              draftOperation={summary.draftOperation} version={version} statistics={publicationIssue ? null : review.statistics}/>
           </div>
         </div>
       </section>

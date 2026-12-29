@@ -24,6 +24,7 @@ function fixture(): ReadinessInput {
 function review(): OfferingDetail {
   return {
     summary: assessReadiness(fixture()), version: "review", lecturers: ["Lecturer"],
+    publication: null, publicationIssue: "Draft results required.",
     assessments: [
       { id: "quiz", name: "Quiz", weight: "12.5", maxMark: "20", type: "QUIZ", status: "RELEASED", releasedAt: date.toISOString() },
       { id: "exam", name: "Exam", weight: "57.5", maxMark: "100", type: "FINAL_EXAM", status: "SUBMITTED", releasedAt: null },

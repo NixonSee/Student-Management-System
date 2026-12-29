@@ -4,6 +4,7 @@ import { buildDemo, students } from "../../scripts/results-demo-data";
 import { Prisma, type PrismaClient, type Result } from "../../src/generated/prisma/client";
 import { prepareReview } from "../../src/lib/results/review";
 import { saveDrafts } from "../../src/lib/results/server/drafts";
+import { publishResults } from "../../src/lib/results/server/publication";
 import { createReadinessService } from "../../src/lib/results/server/service";
 
 // In-memory Prisma stand-in. SQL locking and actual rollback require sms_test.
@@ -30,6 +31,7 @@ function mockOffering() {
         },
         users: { findFirst: async ({ where }: { where: { id: string; role: string; status: string } }) => {
           assert.equal(where.role, "ADMIN");
+          if (where.status === undefined) return where.id === "admin" ? { id: "admin" } : null;
           assert.equal(where.status, "ACTIVE");
           return where.id === "admin" ? { id: "admin" } : null;
         } },
@@ -52,6 +54,14 @@ function mockOffering() {
             return { count: data.length };
           },
           updateMany: async ({ where, data }: { where: Result; data: Partial<Result> }) => {
+            if (data.status === "PUBLISHED") {
+              assert.deepEqual(where, { id: { in: staged.map((row) => row.id) }, enrolment: { courseId: course.id },
+                status: "DRAFT", publishedAt: null, publishedById: null });
+              assert.deepEqual(Object.keys(data).sort(), ["publishedAt", "publishedById", "status"]);
+              const count = ++state.writes === state.failAt ? staged.length - 1 : staged.length;
+              for (const row of staged.slice(0, count)) Object.assign(row, data);
+              return { count };
+            }
             const row = staged.find((item) => item.id === where.id)!;
             assert.deepEqual(where, { id: row.id, enrolmentId: row.enrolmentId, updatedAt: row.updatedAt,
               status: "DRAFT", publishedAt: null, publishedById: null });
@@ -70,7 +80,8 @@ function mockOffering() {
   const review = () => createReadinessService(db).getOffering("admin", course.id);
   const generate = (version: string) => saveDrafts(db, "admin", course.id, "generate", version);
   const recalculate = (version: string) => saveDrafts(db, "admin", course.id, "recalculate", version);
-  return { db, course, enrolments, marks, state, review, generate, recalculate };
+  const publish = (version: string) => publishResults(db, "admin", course.id, version, true);
+  return { db, course, enrolments, assessments, marks, state, review, generate, recalculate, publish };
 }
 
 test("mock generation writes one draft per enrolment and refreshes the full preview", async () => {
@@ -152,4 +163,96 @@ test("mock unique and transaction conflicts report a refresh without retrying wr
     assert.equal(state.writes, 1);
     assert.equal(state.results.length, 0);
   }
+});
+
+async function reviewedDrafts() {
+  const offering = mockOffering();
+  await offering.generate((await offering.review()).version);
+  return offering;
+}
+
+test("mock publication preserves all calculations, identifiers, remarks, statistics and the zero score", async () => {
+  const { state, review, publish, generate, recalculate } = await reviewedDrafts();
+  state.results[2].remarks = "Business remark";
+  const before = state.results.map((row) => ({ ...row }));
+  const draft = await review();
+  assert.equal(draft.publicationIssue, null);
+  const stats = prepareReview(draft).statistics!;
+  assert.deepEqual([stats.average, stats.passes, stats.failures, stats.passRate], ["64.09", 9, 1, "90.00"]);
+  assert.equal(await publish(draft.version), 10);
+  const publishedAt = state.results[0].publishedAt;
+  assert.ok(publishedAt instanceof Date);
+  assert.deepEqual(state.results, before.map((row) => ({
+    ...row, status: "PUBLISHED", publishedById: "admin", publishedAt,
+  })));
+  const published = await review();
+  assert.deepEqual(published.publication, { count: 10, publisher: "Administrator", publishedAt: publishedAt.toISOString() });
+  assert.equal(published.summary.status, "PUBLISHED");
+  assert.equal(published.summary.draftOperation, null);
+  assert.equal(published.releasedMarks.some((row) => row.score === "0"), true);
+  assert.deepEqual(prepareReview(published).statistics, stats);
+  await assert.rejects(publish(draft.version), /locked/);
+  for (const operation of [generate, recalculate, publish]) await assert.rejects(operation(published.version), /locked/);
+  assert.equal(state.writes, 2);
+});
+
+test("mock publication requires active admin, valid offering, strict confirmation and drafts", async () => {
+  const { db, course, state, review, publish } = mockOffering();
+  const { version } = await review();
+  for (const denied of ["", "student", "lecturer", "disabled", "unknown"]) {
+    await assert.rejects(publishResults(db, denied, course.id, version, true), { code: "FORBIDDEN" });
+  }
+  for (const id of ["", "bad/id", "unknown", null as unknown as string]) {
+    await assert.rejects(publishResults(db, "admin", id, version, true), { code: "NOT_FOUND" });
+  }
+  for (const value of [false, undefined, "true", 1]) {
+    await assert.rejects(publishResults(db, "admin", course.id, version, value as boolean), /Confirm/);
+  }
+  await assert.rejects(publish(version), /draft results/);
+  assert.equal(state.writes, 0);
+});
+
+test("mock publication checks the reviewed roster, assessment definitions, marks and draft versions", async () => {
+  const { state, review, publish, enrolments, assessments, marks } = await reviewedDrafts();
+  const initial = await review();
+  // Offsetting changes leave the recomputed percentage and source dates unchanged.
+  marks[0].score = new Prisma.Decimal(84);
+  marks[1].score = new Prisma.Decimal("14.7");
+  assert.equal((await review()).publicationIssue, null);
+  await assert.rejects(publish(initial.version), /Refresh/);
+  for (const change of [
+    () => { enrolments[0].studentId = "another-student"; },
+    () => { assessments[0].name = "Updated title"; },
+    () => { state.results[0].updatedAt = new Date(0); },
+  ]) {
+    const { version } = await review();
+    change();
+    await assert.rejects(publish(version), /Refresh/);
+  }
+  state.results[0].finalPercentage = new Prisma.Decimal("77.91");
+  const stale = await review();
+  assert.match(stale.publicationIssue!, /Recalculate/);
+  await assert.rejects(publish(stale.version), /Recalculate/);
+  assert.equal(state.writes, 1);
+});
+
+test("mock partial publication aborts the transaction and leaves every draft intact", async () => {
+  const { state, review, publish } = await reviewedDrafts();
+  const before = state.results.map((row) => ({ ...row }));
+  state.failAt = state.writes + 1;
+  await assert.rejects(publish((await review()).version), /Refresh/);
+  assert.deepEqual(state.results, before);
+});
+
+test("mock mixed results stay locked and inconsistent historical metadata is never guessed", async () => {
+  const { state, review, publish, generate, recalculate, marks } = await reviewedDrafts();
+  const now = new Date();
+  Object.assign(state.results[0], { status: "PUBLISHED", publishedAt: now, publishedById: "admin" });
+  Object.assign(state.results[1], { status: "PUBLISHED", publishedAt: new Date(now.getTime() + 1), publishedById: "other" });
+  marks.pop();
+  const detail = await review();
+  assert.equal(detail.summary.status, "BLOCKED");
+  assert.deepEqual(detail.publication, { count: 2, publisher: null, publishedAt: null });
+  for (const operation of [generate, recalculate, publish]) await assert.rejects(operation(detail.version), /locked/);
+  assert.equal(state.writes, 1);
 });

@@ -2,10 +2,11 @@
 import { createHash } from "node:crypto";
 import { Prisma, type PrismaClient } from "../../../generated/prisma/client";
 import { assessReadiness, summarizeOfferings, type ReadinessInput } from "../readiness";
+import { publicationIssue } from "../publication";
 import { dashboardPage, filterCatalog, type Lecturer, type SearchParams } from "../dashboard";
 
 export class ReadinessServiceError extends Error {
-  constructor(public readonly code: "FORBIDDEN" | "NOT_FOUND" | "UNAVAILABLE", message: string) {
+  constructor(public readonly code: "FORBIDDEN" | "NOT_FOUND" | "UNAVAILABLE" | "CONFLICT" | "INVALID", message: string) {
     super(message);
     this.name = "ReadinessServiceError";
   }
@@ -14,9 +15,10 @@ export class ReadinessServiceError extends Error {
 type Tx = Prisma.TransactionClient;
 type MarkRow = ReadinessInput["marks"][number] & { assessmentCourse: string; enrolmentCourse: string };
 
-export async function requireActiveAdmin(tx: Tx, userId: string) {
+export async function requireActiveAdmin(tx: Tx, userId: string, lock = false) {
   const forbidden = new ReadinessServiceError("FORBIDDEN", "An active administrator account is required.");
   if (typeof userId !== "string" || !userId.trim()) throw forbidden;
+  if (lock) await tx.$queryRaw`SELECT id FROM "Users" WHERE id = ${userId} FOR SHARE`;
   const admin = await tx.users.findFirst({
     where: { id: userId, role: "ADMIN", status: "ACTIVE" }, select: { id: true },
   });
@@ -51,7 +53,7 @@ async function loadOfferings(tx: Tx, scope?: string | string[]) {
       id: true, code: true, name: true, semester: true, groupNumber: true,
       enrolments: {
         select: {
-          id: true, courseId: true, studentId: true, registeredAt: true,
+          id: true, courseId: true, studentId: true, registeredAt: true, registeredById: detail,
           student: { select: { status: true, firstName: detail, lastName: detail, studentId: detail } },
         },
         orderBy: { studentId: "asc" },
@@ -65,6 +67,7 @@ async function loadOfferings(tx: Tx, scope?: string | string[]) {
     select: {
       id: true, courseId: true, name: detail, type: detail, maxMark: true, weight: true,
       status: true, updatedAt: true, releasedAt: true,
+      submittedAt: detail, submittedById: detail,
     },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
   });
@@ -77,6 +80,7 @@ async function loadOfferings(tx: Tx, scope?: string | string[]) {
 
   const existing = await tx.result.findMany({
     where: ids ? { enrolment: courseFilter } : {},
+    orderBy: detail ? { enrolmentId: "asc" } : undefined,
     select: {
       id: detail, updatedAt: detail,
       enrolmentId: true, status: true, finalPercentage: true, grade: true, outcome: true,
@@ -88,7 +92,7 @@ async function loadOfferings(tx: Tx, scope?: string | string[]) {
   // Compare both sides in PostgreSQL. A mismatched link blocks both offerings,
   // but its score and all unreleased scores stay in the database.
   const rows = await tx.$queryRaw<MarkRow[]>`
-    SELECT m."assessmentId", m."enrolmentId", m."updatedAt",
+    SELECT m.id, m."assessmentId", m."enrolmentId", m."updatedAt",
            a."courseId" AS "assessmentCourse", e."courseId" AS "enrolmentCourse",
            CASE WHEN a."status" = 'RELEASED' AND a."courseId" = e."courseId" THEN m."score" END AS score
     FROM "Marks" m
@@ -110,7 +114,7 @@ async function loadOfferings(tx: Tx, scope?: string | string[]) {
   return courses.map((course) => {
     const marks = marksByCourse.get(course.id) ?? [];
     const assessments = assessmentsByCourse.get(course.id) ?? [];
-    const results = course.enrolments.flatMap((entry) => resultByEnrolment.get(entry.id) ?? []);
+    const results = detail ? existing : course.enrolments.flatMap((entry) => resultByEnrolment.get(entry.id) ?? []);
     const summary = assessReadiness({ ...course, assessments, marks, results });
     return { course, assessments, marks, summary, results, resultByEnrolment };
   });
@@ -131,6 +135,25 @@ export async function loadOffering(tx: Tx, courseId: string) {
     .update(JSON.stringify([row.course, row.assessments, row.marks, row.results]))
     .digest("hex");
   return { ...row, version };
+}
+
+async function publicationDetails(tx: Tx, results: ReadinessInput["results"]) {
+  const published = results.filter((row) => row.status === "PUBLISHED");
+  if (!published.length) return null;
+  const { publishedAt, publishedById } = published[0];
+  const sameTime = publishedAt && published.every((row) =>
+    row.publishedAt?.getTime() === publishedAt.getTime() && row.calculatedAt && row.calculatedAt <= publishedAt);
+  const samePublisher = publishedById && published.every((row) => row.publishedById === publishedById);
+  // Users has no administrator name field. Match the shared session display name
+  // only when the records identify one verified administrator.
+  const admin = samePublisher && await tx.users.findFirst({
+    where: { id: publishedById, role: "ADMIN" }, select: { id: true },
+  });
+  return {
+    count: published.length,
+    publishedAt: sameTime ? publishedAt.toISOString() : null,
+    publisher: admin ? "Administrator" : null,
+  };
 }
 
 export function createReadinessService(db: PrismaClient) {
@@ -176,10 +199,13 @@ export function createReadinessService(db: PrismaClient) {
   function getOffering(userId: string, courseId: string) {
     return read(userId, async (tx) => {
       validateCourseId(courseId);
-      const { course, assessments, marks, summary, resultByEnrolment, version } = await loadOffering(tx, courseId);
+      const source = await loadOffering(tx, courseId);
+      const { course, assessments, marks, summary, resultByEnrolment, version } = source;
       const lecturers = (await teachingAssignments(tx, courseId)).get(courseId) ?? [];
       return {
         summary, version,
+        publication: await publicationDetails(tx, source.results),
+        publicationIssue: publicationIssue(source, new Date()),
         lecturers: lecturers.map((person) => person.name),
         enrolments: course.enrolments.map(({ id, student }) => {
           const result = resultByEnrolment.get(id);
