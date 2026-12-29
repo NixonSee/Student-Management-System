@@ -1,6 +1,7 @@
 // Internal service. Only the server entry point supplies a verified session user ID.
 import { Prisma, type PrismaClient } from "../../../generated/prisma/client";
 import { assessReadiness, summarizeOfferings, type ReadinessInput } from "../readiness";
+import { dashboardPage, filterCatalog, type Lecturer, type SearchParams } from "../dashboard";
 
 export class ReadinessServiceError extends Error {
   constructor(public readonly code: "FORBIDDEN" | "NOT_FOUND" | "UNAVAILABLE", message: string) {
@@ -12,11 +13,29 @@ export class ReadinessServiceError extends Error {
 type Tx = Prisma.TransactionClient;
 type MarkRow = ReadinessInput["marks"][number] & { assessmentCourse: string; enrolmentCourse: string };
 
-// Keep related reads sequential on the transaction's single PostgreSQL connection.
-async function loadOfferings(tx: Tx, courseId?: string) {
-  const detail = courseId !== undefined;
+async function teachingAssignments(tx: Tx, courseId?: string) {
+  const assignments = await tx.courseLecturers.findMany({
+    where: courseId ? { courseId } : {},
+    select: { courseId: true, lecturer: { select: { id: true, firstName: true, lastName: true } } },
+    orderBy: { lecturerId: "asc" },
+  });
+  const byCourse = new Map<string, Lecturer[]>();
+  for (const { courseId, lecturer } of assignments) {
+    const people = byCourse.get(courseId) ?? [];
+    people.push({ id: lecturer.id, name: [lecturer.firstName, lecturer.lastName].join(" ").trim() });
+    byCourse.set(courseId, people);
+  }
+  return byCourse;
+}
+
+// A single ID requests details. A batch requests just the data needed for validation.
+async function loadOfferings(tx: Tx, scope?: string | string[]) {
+  const detail = typeof scope === "string";
+  const ids = detail ? [scope] : scope;
+  if (ids?.length === 0) return [];
+  const courseFilter = ids ? { courseId: { in: ids } } : {};
   const courses = await tx.courses.findMany({
-    where: detail ? { id: courseId } : {},
+    where: ids ? { id: { in: ids } } : {},
     orderBy: [{ semester: "desc" }, { code: "asc" }, { groupNumber: "asc" }],
     select: {
       id: true, code: true, name: true, semester: true, groupNumber: true,
@@ -32,7 +51,7 @@ async function loadOfferings(tx: Tx, courseId?: string) {
 
   if (!courses.length) return [];
   const definitions = await tx.assessments.findMany({
-    where: detail ? { courseId } : {},
+    where: courseFilter,
     select: {
       id: true, courseId: true, name: detail, type: detail, maxMark: true, weight: true,
       status: true, updatedAt: true, releasedAt: true,
@@ -47,7 +66,7 @@ async function loadOfferings(tx: Tx, courseId?: string) {
   }
 
   const existing = await tx.result.findMany({
-    where: detail ? { enrolment: { courseId } } : {},
+    where: ids ? { enrolment: courseFilter } : {},
     select: {
       enrolmentId: true, status: true, finalPercentage: true, grade: true, outcome: true,
       calculatedAt: true, publishedAt: true, publishedById: true,
@@ -65,7 +84,7 @@ async function loadOfferings(tx: Tx, courseId?: string) {
     JOIN "Assessments" a ON a.id = m."assessmentId"
     JOIN "Enrolments" e ON e.id = m."enrolmentId"
     WHERE (a."status" = 'RELEASED' OR a."courseId" <> e."courseId")
-    ${detail ? Prisma.sql`AND (a."courseId" = ${courseId} OR e."courseId" = ${courseId})` : Prisma.empty}
+    ${ids ? Prisma.sql`AND (a."courseId" IN (${Prisma.join(ids)}) OR e."courseId" IN (${Prisma.join(ids)}))` : Prisma.empty}
   `;
   const marksByCourse = new Map<string, MarkRow[]>();
   for (const row of rows) {
@@ -111,19 +130,45 @@ export function createReadinessService(db: PrismaClient) {
     });
   }
 
+  function getDashboardPage(userId: string, params: SearchParams) {
+    return read(userId, async (tx) => {
+      const courses = await tx.courses.findMany({
+        select: { id: true, code: true, name: true, semester: true, groupNumber: true },
+      });
+      const assignments = await teachingAssignments(tx);
+      const catalog = filterCatalog(courses.map((course) => ({
+        ...course, lecturers: assignments.get(course.id) ?? [],
+      })), params);
+      const ids = catalog.matched.map((item) => item.id);
+      const summaries = [];
+      for (let start = 0; start < ids.length; start += 100) {
+        const batch = await loadOfferings(tx, ids.slice(start, start + 100));
+        summaries.push(...batch.map((row) => row.summary));
+      }
+      return dashboardPage(catalog, summaries);
+    });
+  }
+
   function getOffering(userId: string, courseId: string) {
     return read(userId, async (tx) => {
       const missing = new ReadinessServiceError("NOT_FOUND", "Module offering is unavailable.");
-      if (typeof courseId !== "string" || !courseId.trim()) throw missing;
+      if (typeof courseId !== "string" || !courseId.trim() || courseId.length > 200 || /[\/\\\0]/.test(courseId)) throw missing;
       const [row] = await loadOfferings(tx, courseId);
       if (!row) throw missing;
       const { course, assessments, marks, summary, resultByEnrolment } = row;
+      const lecturers = (await teachingAssignments(tx, courseId)).get(courseId) ?? [];
       return {
         summary,
-        enrolments: course.enrolments.map(({ id, student }) => ({
-          id, studentNumber: student.studentId, name: `${student.firstName} ${student.lastName}`,
-          academicStatus: student.status, resultStatus: resultByEnrolment.get(id)?.status ?? null,
-        })),
+        lecturers: lecturers.map((person) => person.name),
+        enrolments: course.enrolments.map(({ id, student }) => {
+          const result = resultByEnrolment.get(id);
+          return {
+            id, studentNumber: student.studentId, name: `${student.firstName} ${student.lastName}`,
+            academicStatus: student.status, resultStatus: result?.status ?? null,
+            finalPercentage: result?.finalPercentage?.toFixed(2) ?? null,
+            grade: result?.grade ?? null, outcome: result?.outcome ?? null,
+          };
+        }),
         assessments: assessments.map(({ id, name, type, status, maxMark, weight, releasedAt }) => ({
           id, name, type, status, maxMark: maxMark.toString(), weight: weight.toString(),
           releasedAt: releasedAt?.toISOString() ?? null,
@@ -135,5 +180,7 @@ export function createReadinessService(db: PrismaClient) {
     });
   }
 
-  return { getDashboard, getOffering };
+  return { getDashboard, getDashboardPage, getOffering };
 }
+
+export type OfferingDetail = Awaited<ReturnType<ReturnType<typeof createReadinessService>["getOffering"]>>;
