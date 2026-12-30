@@ -7,6 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
+    "test:student": "node scripts/test-student.mjs",
     "db:generate": "prisma generate --config prisma7.config.ts",
     "prebuild": "npm run db:generate"
   },
