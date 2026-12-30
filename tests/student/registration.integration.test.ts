@@ -9,7 +9,7 @@ import { createStudentService } from "../../src/lib/student/service";
 
 const url = process.env.SMS_TEST_DATABASE_URL;
 
-test("student registration and activation", {
+test("student registration, activation and profile management", {
   skip: !url && "Set SMS_TEST_DATABASE_URL to a migrated local sms_test database",
 }, async (t) => {
   const target = new URL(url!);
@@ -50,11 +50,13 @@ test("student registration and activation", {
       { id: lecturer, email: lecturer, role: "LECTURER", status: "ACTIVE", passwordHash: randomUUID() },
       { id: disabledAdmin, email: disabledAdmin, role: "ADMIN", status: "DISABLED", passwordHash: randomUUID() },
     ] });
-    const student = await service.saveRecord(admin, form(number("A"), studentEmail));
-    const other = await service.saveRecord(admin, form(number("B"), email("other")));
+    const student = await service.saveRecord(admin, null, form(number("A"), studentEmail));
+    const other = await service.saveRecord(admin, null, form(number("B"), email("other")));
     assert.ok(student.ok && other.ok);
     const load = () => db.student.findUniqueOrThrow({ where: { id: student.id } });
     const original = await load();
+    const second = await db.student.findUniqueOrThrow({ where: { id: other.id } });
+    const version = { id: original.id, updatedAt: original.updatedAt.toISOString() };
 
     await t.test("registration creates an active profile and a disabled student login", async () => {
       assert.equal(original.status, "ACTIVE");
@@ -62,21 +64,25 @@ test("student registration and activation", {
       assert.equal(account.role, "STUDENT");
       assert.equal(account.status, "DISABLED");
       assert.equal(account.id, original.userId);
+      assert.equal(await service.ownProfile(original.userId), null);
       assert.equal(await auth.authenticate(studentEmail, password), null);
     });
 
-    await t.test("duplicate IDs and emails leave no partial records, even with different casing", async () => {
+    await t.test("duplicate IDs and emails leave no partial records, including failed edits", async () => {
       for (const data of [
         form(number("A").toLowerCase(), email("unused")),
         form(number("C"), studentEmail.toUpperCase()),
         form(number("C"), lecturer),
       ]) {
-        const result = await service.saveRecord(admin, data);
+        const result = await service.saveRecord(admin, null, data);
         assert.ok(!result.ok);
         assert.match(result.error, /already in use/);
       }
       assert.equal(await db.users.count({ where: { email: email("unused") } }), 0);
       assert.equal(await db.student.count({ where: { studentId: number("C") } }), 0);
+      const conflict = form(number("A"), email("other"));
+      conflict.set("programme", "Changed");
+      assert.equal((await service.saveRecord(admin, version, conflict)).ok, false);
       assert.deepEqual(await load(), original);
     });
 
@@ -114,12 +120,43 @@ test("student registration and activation", {
       assert.equal(login?.user.id, original.userId);
     });
 
-    await t.test("only active administrators can register or issue codes", async () => {
+    await t.test("only active administrators can register, edit official fields or issue codes", async () => {
       for (const actor of [original.userId, lecturer, disabledAdmin, randomUUID()]) {
         const data = form(number("C"), email("unused"));
-        await assert.rejects(service.saveRecord(actor, data), /active administrator/);
+        await assert.rejects(service.saveRecord(actor, null, data), /active administrator/);
+        await assert.rejects(service.saveRecord(actor, version, data), /active administrator/);
         await assert.rejects(service.issueCode(actor, other.id, email("other")), /active administrator/);
       }
+      const current = await load();
+      const update = form(number("A"), studentEmail);
+      update.set("yearOfStudy", "2");
+      const record = { id: current.id, updatedAt: current.updatedAt.toISOString() };
+      assert.ok((await service.saveRecord(admin, record, update)).ok);
+      assert.equal((await service.saveRecord(admin, record, update)).ok, false);
+    });
+
+    await t.test("students edit only their own contacts and stale or unauthorized edits fail", async () => {
+      const current = await service.ownProfile(original.userId);
+      assert.equal(current?.id, student.id);
+      const revision = current.updatedAt.toISOString();
+      const data = form(second.studentId, email("other"));
+      data.set("userId", second.userId);
+      data.set("status", "GRADUATED");
+      data.set("role", "ADMIN");
+      data.set("phoneNumber", "012 3456789");
+      data.set("address", "Selangor");
+      for (const actor of [admin, lecturer, second.userId]) {
+        assert.equal(await service.ownProfile(actor), null);
+        assert.ok((await service.saveContact(actor, revision, data)).error);
+      }
+      const code = await service.issueCode(admin, second.id, email("other"));
+      assert.ok(code);
+      assert.ok(await service.activate(email("other"), code, randomUUID()));
+      assert.equal((await service.ownProfile(second.userId))?.id, second.id);
+      assert.equal((await service.saveContact(original.userId, revision, data)).error, "");
+      data.set("address", "Stale");
+      assert.ok((await service.saveContact(original.userId, revision, data)).error);
+      assert.deepEqual(await db.student.findUnique({ where: { id: other.id } }), second);
     });
 
     await t.test("a new database connection reads the saved profile and authenticates the account", async () => {
@@ -128,10 +165,12 @@ test("student registration and activation", {
         const login = await createAuthService(fresh, randomBytes(32)).authenticate(studentEmail, password);
         assert.ok(login);
         assert.equal(login.user.role, "STUDENT");
-        const profile = await fresh.student.findUnique({ where: { userId: login.user.id } });
+        const profile = await createStudentService(fresh).ownProfile(login.user.id);
         assert.equal(profile?.studentId, original.studentId);
         assert.equal(profile.status, "ACTIVE");
-        assert.equal(profile.yearOfStudy, 1);
+        assert.equal(profile.yearOfStudy, 2);
+        assert.equal(profile.phoneNumber, "012 3456789");
+        assert.equal(profile.address, "Selangor");
       } finally {
         await fresh.$disconnect();
       }

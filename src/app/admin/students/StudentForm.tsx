@@ -4,17 +4,22 @@ import Link from "next/link";
 import { useActionState } from "react";
 import styles from "../admin.module.css";
 import { saveStudent } from "./actions";
-import { genders, genderLabels, type StudentFields } from "@/lib/student/fields";
+import { genders, genderLabels, statuses, statusLabels, type StudentFields } from "@/lib/student/fields";
 
 const blank: StudentFields = {
   firstName: "", lastName: "", studentId: "", email: "", programme: "", intake: "",
   yearOfStudy: "", gender: "", dateOfBirth: "", phoneNumber: "", address: "", status: "ACTIVE",
 };
 
-export default function StudentForm() {
-  const [{ error, values }, action, pending] = useActionState(saveStudent, { values: blank, error: "" });
-  const back = "/admin/students";
-  const title = "Register student";
+type RecordToEdit = { id: string; updatedAt: string; values: StudentFields };
+
+export default function StudentForm({ student }: { student?: RecordToEdit }) {
+  const record = student ? { id: student.id, updatedAt: student.updatedAt } : null;
+  const [{ error, values }, action, pending] = useActionState(saveStudent.bind(null, record), {
+    values: student?.values ?? blank, error: "",
+  });
+  const back = student ? `/admin/students/${student.id}` : "/admin/students";
+  const title = student ? "Edit student" : "Register student";
 
   function field(name: keyof StudentFields, label: string, type = "text", required = true) {
     return (
@@ -29,7 +34,7 @@ export default function StudentForm() {
   return (
     <>
       <header>
-        <Link className={styles.back} href={back}>Student management</Link>
+        <Link className={styles.back} href={back}>{student ? "Student profile" : "Student management"}</Link>
         <h1 className={styles.heading}>{title}</h1>
       </header>
       <form className={`${styles.panel} ${styles.editor}`} action={action}>
@@ -48,6 +53,11 @@ export default function StudentForm() {
             {field("programme", "Programme")}
             {field("intake", "Intake")}
             {field("yearOfStudy", "Year of study", "number")}
+            {student && <label>Student status
+              <select className={styles.field} name="status" defaultValue={values.status}>
+                {statuses.map((s) => <option key={s} value={s}>{statusLabels[s]}</option>)}
+              </select>
+            </label>}
           </div>
         </fieldset>
         <fieldset>
@@ -64,12 +74,12 @@ export default function StudentForm() {
             {field("address", "Address", "text", false)}
           </div>
         </fieldset>
-        <p className={styles.note}>New students have active academic status. Sign-in stays disabled until account activation.</p>
+        {!student && <p className={styles.note}>New students have active academic status. Sign-in stays disabled until account activation.</p>}
         {error && <p className={styles.error} role="alert">{error}</p>}
         <div className={styles.actions}>
           <Link href={back} className={styles.secondaryButton}>Cancel</Link>
           <button type="submit" className={styles.primaryButton} disabled={pending}>
-            {pending ? "Saving…" : title}
+            {pending ? "Saving…" : student ? "Save changes" : title}
           </button>
         </div>
       </form>
