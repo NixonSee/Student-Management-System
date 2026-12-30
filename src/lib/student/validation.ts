@@ -2,7 +2,7 @@ import { normalizeEmail } from "../auth/service";
 import { contactError } from "./contact";
 import { genders, statuses, today, type StudentFields } from "./fields";
 
-export function validateStudent(form: FormData) {
+export function validateStudent(form: FormData, editing: boolean) {
   function read(name: keyof StudentFields) {
     const value = form.get(name);
     return typeof value === "string" ? value.trim() : "";
@@ -10,7 +10,7 @@ export function validateStudent(form: FormData) {
   const values: StudentFields = {
     firstName: read("firstName"), lastName: read("lastName"), studentId: read("studentId").toUpperCase(),
     email: read("email"), programme: read("programme"), intake: read("intake"), yearOfStudy: read("yearOfStudy"),
-    status: "ACTIVE", gender: read("gender"), dateOfBirth: read("dateOfBirth"),
+    status: editing ? read("status") : "ACTIVE", gender: read("gender"), dateOfBirth: read("dateOfBirth"),
     phoneNumber: read("phoneNumber"), address: read("address"),
   };
   const fail = (error: string) => ({ ok: false as const, values, error });

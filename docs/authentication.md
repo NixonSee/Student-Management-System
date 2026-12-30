@@ -20,8 +20,8 @@ complete Part 2 or guarantee a distinction. Declare and verify GenAI-assisted wo
 
 - One `/login` page; the verified Users.role determines where to go.
 - LECTURER -> `/lecturer/marks/overview`.
-- ADMIN -> `/admin` for an overview and `/admin/students` for registration and activation.
-  STUDENT -> `/student` for the protected student landing page.
+- ADMIN -> `/admin` for an overview and `/admin/students` for registration, search
+  and profile editing. STUDENT -> `/student` to view their own profile and edit their phone number and address.
   The original `/portal` route redirects to the verified role home.
 - The existing nine application tables are unchanged. Only active accounts may log in.
   Lecturers also require an active lecturer profile; students require a linked profile.
@@ -56,6 +56,9 @@ complete Part 2 or guarantee a distinction. Declare and verify GenAI-assisted wo
 3. Students select **Activate your account** on `/login`, enter the university email
    and code, choose a password and sign in. Only an active academic profile with
    a disabled student login can be activated. The code expires after 24 hours.
+4. Students can edit their own phone number and address on `/student`. Administrators
+   manage official details from the student directory. If a record changes while
+   a form is open, reopen the form before saving.
 
 While awaiting activation, the disabled login's `passwordHash` holds a versioned
 digest of the random code, email and expiry. The sign-in verifier rejects this
@@ -135,8 +138,8 @@ The test verifies the connected database name before writing and removes its own
 temporary records afterward. No development seed is needed.
 
 The tests cover disabled logins, expired and replaced activation codes, concurrent
-redemption, administrator permissions, duplicate IDs and emails, and persistence
-through a fresh Prisma connection.
+redemption, administrator permissions, student profile ownership, duplicate IDs
+and emails, conflicting updates and persistence through a fresh Prisma connection.
 
 For a new machine, follow the local database setup in
 `docs/lecturer-database-services.md`. The integration tests under `tests/auth`
@@ -158,6 +161,8 @@ and `tests/lecturer` also use `SMS_TEST_DATABASE_URL`.
   10 minutes, two simultaneous password verifications). Multi-instance deployment
   requires distributed/edge rate limiting, operational monitoring, audit controls
   and secret management. No claim of production-grade security or scalability.
+- Student registration, activation, sign-in, profile persistence and conflicting
+  edits were also tested in Chrome with temporary local PostgreSQL records.
 
 ## References
 

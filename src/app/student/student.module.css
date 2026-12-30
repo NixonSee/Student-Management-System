@@ -1,0 +1,28 @@
+.page {
+  composes: theme from "../../components/shared/university.module.css";
+  --border: #e3e6e7;
+  min-height: 100dvh;
+  overflow-wrap: anywhere;
+}
+.top, .profile { width: min(960px, 100% - 48px); margin-inline: auto; }
+.top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+  padding: 24px 0;
+  border-bottom: 1px solid var(--border);
+}
+.profile { display: grid; gap: 24px; padding: 36px 0 60px; }
+.help { padding: 0 30px 24px; font-size: 14px; color: var(--muted); }
+.contactForm { display: grid; gap: 24px; }
+p + .contacts { margin-top: 20px; }
+@media (max-width: 600px) {
+  .page { --crest-width: 32px; --brand-size: 16px; --caption-size: 10px; }
+  .top, .profile { width: calc(100% - 32px); }
+  .top { padding: 16px 0; gap: 8px; }
+  .top button { padding-inline: 10px; }
+  .profile { padding-block: 24px; gap: 16px; }
+  .help { padding: 0 16px 16px; }
+}

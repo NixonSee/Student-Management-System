@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { validateStudent } from "../../src/lib/student/validation";
+import { contactError, readContact } from "../../src/lib/student/contact";
 import { createInvitation, validInvitation } from "../../src/lib/student/invitation";
 
 function registration() {
@@ -16,7 +17,7 @@ test("registration normalizes identifiers and ignores submitted roles and status
   const data = registration();
   data.set("role", "ADMIN");
   data.set("status", "SUSPENDED");
-  const result = validateStudent(data);
+  const result = validateStudent(data, false);
   assert.ok(result.ok);
   assert.equal(result.profile.status, "ACTIVE");
   assert.equal(result.profile.firstName, "Sample");
@@ -25,13 +26,16 @@ test("registration normalizes identifiers and ignores submitted roles and status
   assert.equal(result.profile.yearOfStudy, 2);
   assert.equal(result.profile.address, null);
   assert.equal(Object.hasOwn(result.profile, "role"), false);
+  const edit = validateStudent(data, true);
+  assert.ok(edit.ok);
+  assert.equal(edit.profile.status, "SUSPENDED");
 });
 
 test("registration rejects missing required data, invalid years, emails and birth dates", () => {
   for (const key of ["firstName", "lastName", "studentId", "email", "programme", "intake", "yearOfStudy"]) {
     const data = registration();
     data.set(key, " ");
-    assert.equal(validateStudent(data).ok, false, key);
+    assert.equal(validateStudent(data, false).ok, false, key);
   }
   for (const [key, value] of [
     ["yearOfStudy", "0"], ["yearOfStudy", "1.5"], ["yearOfStudy", "-1"], ["email", "bad"],
@@ -39,8 +43,21 @@ test("registration rejects missing required data, invalid years, emails and birt
   ]) {
     const data = registration();
     data.set(key, value);
-    assert.equal(validateStudent(data).ok, false, value);
+    assert.equal(validateStudent(data, false).ok, false, value);
   }
+});
+
+test("student edits only accept the two contact fields, including clearing them", () => {
+  const form = registration();
+  form.set("userId", "another-user");
+  form.set("status", "GRADUATED");
+  form.set("address", " Selangor ");
+  form.set("phoneNumber", "012 3456789");
+  assert.deepEqual(readContact(form), { phoneNumber: "012 3456789", address: "Selangor" });
+  assert.equal(contactError(readContact(form)), "");
+  form.set("phoneNumber", "invalid");
+  assert.ok(contactError(readContact(form)));
+  assert.equal(contactError(readContact(new FormData())), "");
 });
 
 test("activation is bound to an email, expires after 24 hours and rejects replaced codes", () => {
