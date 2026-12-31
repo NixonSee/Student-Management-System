@@ -1,20 +1,16 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
-import PortalShell from "@/components/shared/PortalShell";
-import { logoutAction } from "@/lib/auth/actions";
+import ui from "@/components/shared/portal-theme.module.css";
 import { requireRole } from "@/lib/auth/server";
+import styles from "../admin.module.css";
 
 export const metadata: Metadata = { title: "Examination Results | ABC University" };
 
 export default async function ResultsLayout({ children }: { children: ReactNode }) {
-  const admin = await requireRole("ADMIN");
+  await requireRole("ADMIN");
   return (
-    <PortalShell role="Admin" homeHref="/admin" accountName={admin.name} signOutAction={logoutAction}
-      groups={[{ label: "Workspace", items: [
-        { label: "Admin Home", href: "/admin", icon: "dashboard", exact: true },
-        { label: "Examination Results", href: "/admin/results", icon: "marks" },
-      ] }]}>
-      {children}
-    </PortalShell>
+    <div className={`${styles.results} ${ui.portalTheme}`}>
+      <div className={ui.content}>{children}</div>
+    </div>
   );
 }

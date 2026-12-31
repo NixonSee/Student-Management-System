@@ -20,15 +20,17 @@ complete Part 2 or guarantee a distinction. Declare and verify GenAI-assisted wo
 
 - One `/login` page; the verified Users.role determines where to go.
 - LECTURER -> `/lecturer/marks/overview`.
-- ADMIN -> `/admin`; STUDENT -> `/student`. Both are minimal, protected landing
-  pages until the respective teammates connect their modules. The original
-  `/portal` route redirects to the verified role home. No extra admin module.
+- ADMIN -> `/admin` for an overview and `/admin/students` for registration, search
+  and profile editing. STUDENT -> `/student` to view their own profile and edit their phone number and address.
+  The original `/portal` route redirects to the verified role home.
 - The existing nine application tables are unchanged. Only active accounts may log in.
   Lecturers also require an active lecturer profile; students require a linked profile.
 - Passwords provisioned by the new auth flow use a unique salt and versioned scrypt
   (N=131072, r=8, p=1) via Node crypto. Legacy disabled seed hashes are not accepted.
-  For future Member A account creation, call `hashPassword()` on the server; never
-  save a plaintext password or expose passwordHash in an API.
+  Registration creates an active academic profile and a disabled student account
+  with a randomly generated password hashed on the server. Academic status and
+  sign-in access are separate. Changing the university email changes the login
+  address and invalidates existing sessions.
 - The session cookie is HttpOnly, SameSite=Lax, Path=/, Secure in production, and
   expires after one hour; HTTPS is required in deployment. HMAC-SHA256 authenticates
   the opaque account ID, expiry and credential-version binding. The token contains
@@ -42,6 +44,26 @@ complete Part 2 or guarantee a distinction. Declare and verify GenAI-assisted wo
   client form data.
 - `PortalShell` now accepts optional `accountName` and `signOutAction` props so
   all members can reuse the same sidebar and logout control.
+
+## Registering a student
+
+1. In **Student management**, choose **Register student**. Enter the student ID,
+   names, university email, programme, intake and year of study. The university
+   email is stored in `Users.email`. Prisma creates both records in one write.
+2. Open the new profile and select **Create activation code**. Share the code
+   privately with the student via their verified university email. The prototype
+   has no automatic email delivery. Creating a replacement invalidates the old code.
+3. Students select **Activate your account** on `/login`, enter the university email
+   and code, choose a password and sign in. Only an active academic profile with
+   a disabled student login can be activated. The code expires after 24 hours.
+4. Students can edit their own phone number and address on `/student`. Administrators
+   manage official details from the student directory. If a record changes while
+   a form is open, reopen the form before saving.
+
+While awaiting activation, the disabled login's `passwordHash` holds a versioned
+digest of the random code, email and expiry. The sign-in verifier rejects this
+format. Activation replaces it with the student's scrypt password hash and sets
+the login to active in one conditional write. The code is never included in a URL.
 
 ## Local setup
 
@@ -84,6 +106,14 @@ sessions. To test the admin or student path, rerun the block with argument
 `admin` or `student` and choose a separate password; emails are `admin@demo.invalid` and `demo001@demo.invalid`.
 No usable passwords are placed in the repository or automatically created.
 
+For `admin@demo.invalid`, the PowerShell shortcut below prompts twice for a
+private password and runs the same local provisioning script. Choose one command.
+
+```powershell
+.\scripts\admin-password.ps1         # First activation of the disabled demo admin
+.\scripts\admin-password.ps1 -Reset  # Replace an active demo admin's password
+```
+
 Run `npm run dev` and open http://localhost:3000. In local development, the cookie
 is allowed on HTTP localhost. In a production build the Secure flag requires HTTPS.
 Test sign-in, incorrect password, direct protected-page access while signed out,
@@ -95,22 +125,33 @@ attempted lecturer-page access by an admin/student, and sign-out.
 npm run db:generate
 npm run lint
 npm run build
-node --import tsx --test tests/auth/session.test.ts tests/lecturer/assessment-validation.test.ts tests/lecturer/mark-workflow.test.ts tests/lecturer/portal-summary.test.ts
+node --import tsx --test tests/student/profile.test.ts tests/auth/session.test.ts tests/lecturer/assessment-validation.test.ts tests/lecturer/mark-workflow.test.ts tests/lecturer/portal-summary.test.ts
 ```
 
-The opt-in `tests/auth/auth-service.integration.test.ts` and
-`tests/lecturer/database-service.integration.test.ts` require a migrated isolated
-local sms_test database, using SMS_TEST_DATABASE_URL. Refer to
-`docs/lecturer-database-services.md` for how to create and migrate it safely.
-They create unique test fixtures and clean up only their own records.
+### Student integration tests
+
+Run `npm run test:student` from the project folder. The command uses a separate,
+migrated local PostgreSQL database named `sms_test`. It uses `SMS_TEST_DATABASE_URL`
+when set. Otherwise it takes the local `sms_db` connection from `.env` and switches
+the database name to `sms_test` for the test process only. It does not edit `.env`.
+The test verifies the connected database name before writing and removes its own
+temporary records afterward. No development seed is needed.
+
+The tests cover disabled logins, expired and replaced activation codes, concurrent
+redemption, administrator permissions, student profile ownership, duplicate IDs
+and emails, conflicting updates and persistence through a fresh Prisma connection.
+
+For a new machine, follow the local database setup in
+`docs/lecturer-database-services.md`. The integration tests under `tests/auth`
+and `tests/lecturer` also use `SMS_TEST_DATABASE_URL`.
 
 ## Limitations and next steps
 
 - The lecturer pages are login-protected but still use the prototype data provider
   in this stage. They do not yet save marks in PostgreSQL through the interface.
   Stage 5C will replace it with actual authorized workspace queries and actions.
-- Admin and student routes contain protected welcome pages only. Their module
-  integrations are the respective members' responsibility.
+- Activation requires an administrator to deliver the code privately. The local
+  demo password script remains limited to the original development fixtures.
 - The stateless signed session avoids modifying the approved schema. Sign-out
   removes the current browser cookie; a stolen copy can remain valid until expiry
   or account/password change. Production assessment should consider revocable
@@ -120,9 +161,8 @@ They create unique test fixtures and clean up only their own records.
   10 minutes, two simultaneous password verifications). Multi-instance deployment
   requires distributed/edge rate limiting, operational monitoring, audit controls
   and secret management. No claim of production-grade security or scalability.
-- Tested using real Next.js production HTTP routes and Prisma's adapter against
-  isolated PGlite PostgreSQL-compatible data; actual Windows PostgreSQL, browser
-  rendering and full end-to-end UI persistence remain to be verified.
+- Student registration, activation, sign-in, profile persistence and conflicting
+  edits were also tested in Chrome with temporary local PostgreSQL records.
 
 ## References
 

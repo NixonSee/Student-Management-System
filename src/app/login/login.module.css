@@ -1,30 +1,252 @@
 .page {
-  min-height: 100dvh; display: grid; place-items: center; padding: 32px 20px;
-  background: #f7f7fc; color: #201a35; color-scheme: light;
-  font-family: var(--font-geist-sans), Arial, sans-serif;
+  composes: theme from "../../components/shared/university.module.css";
+  --brand-spacing: 56px;
+  min-height: 100dvh;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 20px;
 }
-.card { width: min(100%, 440px); padding: 38px; background: #fff; border: 1px solid #e9e5f1;
-  border-radius: 22px; box-shadow: 0 18px 60px #3825630d; }
-.brand { display: flex; align-items: center; gap: 12px; margin-bottom: 34px; }
-.brandMark { background: #6d28d9; color: white; border-radius: 12px; width: 46px; height: 46px;
-  display: grid; place-items: center; font-weight: 800; letter-spacing: -.04em; flex: 0 0 auto; }
-.brandName { font-weight: 750; font-size: 17px; letter-spacing: -.03em; }
-.brandCaption { font-size: 12px; color: #625d73; margin-top: 2px; }
-.title { font-size: 30px; line-height: 1.2; font-weight: 750; letter-spacing: -.04em; margin: 0 0 8px; }
-.description { color: #625d73; font-size: 14px; margin: 0 0 28px; }
-.form { display: grid; gap: 17px; }
-.label { display: block; font-weight: 600; font-size: 13px; margin-bottom: 8px; }
-.field { width: 100%; border: 1px solid #ddd7e8; background: #fff; border-radius: 9px; padding: 12px 13px;
-  min-height: 46px; color: #201a35; font-size: 14px; }
-.field::placeholder { color: #857d91; }
-.password { position: relative; }
-.password .field { padding-right: 61px; }
-.showPassword { position: absolute; right: 9px; top: 50%; transform: translateY(-50%); background: transparent;
-  border: 0; color: #5b21b6; padding: 8px; cursor: pointer; font-size: 12px; font-weight: 650; }
-.submit { width: 100%; color: white; background: #6d28d9; padding: 13px 18px; border: 0; border-radius: 9px;
-  font-weight: 650; font-size: 14px; cursor: pointer; min-height: 46px; }
-.submit:hover:not(:disabled) { background: #5b21b6; }
-.submit:disabled { opacity: .65; cursor: wait; }
-.error { background: #fff1f2; border: 1px solid #fecdd3; color: #9f1239; border-radius: 9px; padding: 11px 13px; font-size: 13px; }
-.page :focus-visible { outline: 2px solid #7c3aed; outline-offset: 3px; }
-@media (max-width: 480px) { .card { padding: 27px 22px; } }
+
+.campus {
+  position: relative;
+  overflow: hidden;
+  border-radius: 24px;
+  background: #e6e9ea;
+}
+
+.campus img {
+  object-fit: cover;
+  object-position: 54% 54%;
+}
+
+.panel {
+  width: min(420px, 81%);
+  place-self: center;
+  padding-block: 48px;
+}
+
+.title {
+  composes: title from "../../components/shared/university.module.css";
+}
+
+.description {
+  margin-block: 10px 34px;
+  color: var(--muted);
+  font-size: 1rem;
+}
+
+.form {
+  display: grid;
+  gap: 22px;
+}
+
+.label {
+  display: block;
+  margin-bottom: 8px;
+  font-weight: 590;
+  font-size: .9375rem;
+}
+
+.control {
+  position: relative;
+  display: flex;
+  align-items: center;
+  color: var(--muted);
+}
+
+.control > svg {
+  position: absolute;
+  left: 16px;
+  pointer-events: none;
+}
+
+.control:focus-within > svg {
+  color: var(--accent);
+}
+
+.field {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--control-border);
+  border-radius: 11px;
+  padding: 14px 16px 14px 47px;
+  color: var(--ink);
+  caret-color: var(--accent);
+  background: white;
+  font-size: 1rem;
+  line-height: 1.5;
+  transition: border-color 150ms, box-shadow 150ms;
+}
+
+.field::placeholder {
+  color: var(--placeholder);
+  opacity: 1;
+}
+
+.field:hover {
+  border-color: var(--control-hover);
+}
+
+.field:focus {
+  border-color: var(--accent);
+  outline: 1px solid var(--accent);
+  box-shadow: 0 0 0 4px var(--focus-ring);
+}
+
+.field[name="password"] {
+  padding-right: 52px;
+}
+
+.field::-ms-reveal {
+  display: none;
+}
+
+.showPassword {
+  position: absolute;
+  right: 5px;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.showPassword:hover {
+  background: var(--tint);
+  color: var(--accent);
+}
+
+.submit {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 54px;
+  margin-top: 6px;
+  background: var(--accent);
+  color: white;
+  border-radius: 11px;
+  font-size: 1rem;
+  font-weight: 620;
+  cursor: pointer;
+  transition: background-color 150ms;
+}
+
+.submit:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+.submit:active:not(:disabled) {
+  background: var(--accent-pressed);
+}
+
+.submit:disabled {
+  background: var(--muted);
+  cursor: wait;
+}
+
+.error {
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: #fff1f2;
+  color: #9f1239;
+  font-size: .875rem;
+}
+
+.success { background: #eaf4ef; color: #32624f; border-radius: 10px; padding: 12px; margin-bottom: 18px; font-size: 14px; }
+.activation { text-align: center; margin-top: 22px; font-size: 15px; color: var(--muted); }
+.activation a { color: var(--ink); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+
+.help {
+  margin-top: 8px;
+  font-size: .9rem;
+}
+
+.help summary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: fit-content;
+  min-height: 44px;
+  margin: auto;
+  color: var(--accent);
+  font-weight: 550;
+  cursor: pointer;
+  list-style: none;
+}
+
+.help summary::-webkit-details-marker {
+  display: none;
+}
+
+.help summary:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.help[open] svg {
+  transform: rotate(180deg);
+}
+
+.help p {
+  margin-top: 6px;
+  color: var(--muted);
+  line-height: 1.6;
+}
+
+.page :is(button, summary):focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+}
+
+@media (max-width: 760px) {
+  .page {
+    --brand-spacing: 32px;
+    grid-template-columns: 100%;
+    grid-template-rows: clamp(112px, 24svh, 228px) auto;
+    padding: 12px;
+  }
+
+  .campus {
+    border-radius: 16px;
+  }
+
+  .campus img {
+    object-position: 50% 59%;
+  }
+
+  .panel {
+    width: min(420px, 100% - 28px);
+    padding-block: 32px 16px;
+    align-self: start;
+  }
+
+  .description {
+    margin-block: 6px 24px;
+    font-size: .9375rem;
+  }
+
+  .form {
+    gap: 18px;
+  }
+
+  .help {
+    margin-top: 12px;
+  }
+}
+
+@media (max-width: 760px) and (max-height: 680px) {
+  .page {
+    display: block;
+  }
+
+  .campus {
+    display: none;
+  }
+
+  .panel {
+    margin-inline: auto;
+  }
+}
