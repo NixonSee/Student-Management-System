@@ -37,6 +37,10 @@ export default function AdminNav({ children }: { children: ReactNode }) {
           path.startsWith("/admin/students/") ? "location" : undefined} onNavigate={close}>
           <PortalIcon name="students" /> Student management
         </Link>
+        <Link href="/admin/results" aria-current={path === "/admin/results" ? "page" :
+          path.startsWith("/admin/results/") ? "location" : undefined} onNavigate={close}>
+          <PortalIcon name="marks" /> Examination Results
+        </Link>
       </nav>
       {children}
     </div>

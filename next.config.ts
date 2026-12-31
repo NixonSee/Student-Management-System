@@ -1,7 +1,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  // PDFKit reads its built-in font metrics relative to its Node package.
+  serverExternalPackages: ["pdfkit"],
   experimental: {
     agentUpgrade: "security",
   },

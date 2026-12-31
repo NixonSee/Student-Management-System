@@ -115,6 +115,13 @@
   gap: 28px;
   padding-block: 40px 56px;
 }
+/* Results already provide their own responsive content width and gutters. */
+.content:has(> .results) {
+  width: 100%;
+  padding-block: 0;
+  align-self: stretch;
+}
+.results { flex: 1; }
 .heading { composes: title from "../../components/shared/university.module.css"; }
 .panel {
   min-width: 0;

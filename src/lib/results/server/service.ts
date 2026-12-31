@@ -1,0 +1,233 @@
+// Internal service. Only the server entry point supplies a verified session user ID.
+import { createHash } from "node:crypto";
+import { Prisma, type PrismaClient } from "../../../generated/prisma/client";
+import { assessReadiness, summarizeOfferings, type ReadinessInput } from "../readiness";
+import { publicationIssue } from "../publication";
+import { dashboardPage, filterCatalog, type Lecturer, type SearchParams } from "../dashboard";
+
+export class ReadinessServiceError extends Error {
+  constructor(public readonly code: "FORBIDDEN" | "NOT_FOUND" | "UNAVAILABLE" | "CONFLICT" | "INVALID", message: string) {
+    super(message);
+    this.name = "ReadinessServiceError";
+  }
+}
+
+type Tx = Prisma.TransactionClient;
+type MarkRow = ReadinessInput["marks"][number] & { assessmentCourse: string; enrolmentCourse: string };
+
+export async function requireActiveAdmin(tx: Tx, userId: string, lock = false) {
+  const forbidden = new ReadinessServiceError("FORBIDDEN", "An active administrator account is required.");
+  if (typeof userId !== "string" || !userId.trim()) throw forbidden;
+  if (lock) await tx.$queryRaw`SELECT id FROM "Users" WHERE id = ${userId} FOR SHARE`;
+  const admin = await tx.users.findFirst({
+    where: { id: userId, role: "ADMIN", status: "ACTIVE" }, select: { id: true },
+  });
+  if (!admin) throw forbidden;
+}
+
+async function teachingAssignments(tx: Tx, courseId?: string) {
+  const assignments = await tx.courseLecturers.findMany({
+    where: courseId ? { courseId } : {},
+    select: { courseId: true, lecturer: { select: { id: true, firstName: true, lastName: true } } },
+    orderBy: { lecturerId: "asc" },
+  });
+  const byCourse = new Map<string, Lecturer[]>();
+  for (const { courseId, lecturer } of assignments) {
+    const people = byCourse.get(courseId) ?? [];
+    people.push({ id: lecturer.id, name: [lecturer.firstName, lecturer.lastName].join(" ").trim() });
+    byCourse.set(courseId, people);
+  }
+  return byCourse;
+}
+
+// A single ID requests details. A batch requests just the data needed for validation.
+async function loadOfferings(tx: Tx, scope?: string | string[]) {
+  const detail = typeof scope === "string";
+  const ids = detail ? [scope] : scope;
+  if (ids?.length === 0) return [];
+  const courseFilter = ids ? { courseId: { in: ids } } : {};
+  const courses = await tx.courses.findMany({
+    where: ids ? { id: { in: ids } } : {},
+    orderBy: [{ semester: "desc" }, { code: "asc" }, { groupNumber: "asc" }],
+    select: {
+      id: true, code: true, name: true, semester: true, groupNumber: true,
+      enrolments: {
+        select: {
+          id: true, courseId: true, studentId: true, registeredAt: true, registeredById: detail,
+          student: { select: { status: true, firstName: detail, lastName: detail, studentId: detail } },
+        },
+        orderBy: { studentId: "asc" },
+      },
+    },
+  });
+
+  if (!courses.length) return [];
+  const definitions = await tx.assessments.findMany({
+    where: courseFilter,
+    select: {
+      id: true, courseId: true, name: detail, type: detail, maxMark: true, weight: true,
+      status: true, updatedAt: true, releasedAt: true,
+      submittedAt: detail, submittedById: detail,
+    },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+  });
+  const assessmentsByCourse = new Map<string, typeof definitions>();
+  for (const assessment of definitions) {
+    const group = assessmentsByCourse.get(assessment.courseId) ?? [];
+    group.push(assessment);
+    assessmentsByCourse.set(assessment.courseId, group);
+  }
+
+  const existing = await tx.result.findMany({
+    where: ids ? { enrolment: courseFilter } : {},
+    orderBy: detail ? { enrolmentId: "asc" } : undefined,
+    select: {
+      id: detail, updatedAt: detail,
+      enrolmentId: true, status: true, finalPercentage: true, grade: true, outcome: true,
+      calculatedAt: true, publishedAt: true, publishedById: true,
+    },
+  });
+  const resultByEnrolment = new Map(existing.map((result) => [result.enrolmentId, result]));
+
+  // Compare both sides in PostgreSQL. A mismatched link blocks both offerings,
+  // but its score and all unreleased scores stay in the database.
+  const rows = await tx.$queryRaw<MarkRow[]>`
+    SELECT m.id, m."assessmentId", m."enrolmentId", m."updatedAt",
+           a."courseId" AS "assessmentCourse", e."courseId" AS "enrolmentCourse",
+           CASE WHEN a."status" = 'RELEASED' AND a."courseId" = e."courseId" THEN m."score" END AS score
+    FROM "Marks" m
+    JOIN "Assessments" a ON a.id = m."assessmentId"
+    JOIN "Enrolments" e ON e.id = m."enrolmentId"
+    WHERE (a."status" = 'RELEASED' OR a."courseId" <> e."courseId")
+    ${ids ? Prisma.sql`AND (a."courseId" IN (${Prisma.join(ids)}) OR e."courseId" IN (${Prisma.join(ids)}))` : Prisma.empty}
+    ${detail ? Prisma.sql`ORDER BY m."assessmentId", m."enrolmentId"` : Prisma.empty}
+  `;
+  const marksByCourse = new Map<string, MarkRow[]>();
+  for (const row of rows) {
+    for (const id of new Set([row.assessmentCourse, row.enrolmentCourse])) {
+      const group = marksByCourse.get(id) ?? [];
+      group.push(row);
+      marksByCourse.set(id, group);
+    }
+  }
+
+  return courses.map((course) => {
+    const marks = marksByCourse.get(course.id) ?? [];
+    const assessments = assessmentsByCourse.get(course.id) ?? [];
+    const results = detail ? existing : course.enrolments.flatMap((entry) => resultByEnrolment.get(entry.id) ?? []);
+    const summary = assessReadiness({ ...course, assessments, marks, results });
+    return { course, assessments, marks, summary, results, resultByEnrolment };
+  });
+}
+
+export function validateCourseId(courseId: string) {
+  if (typeof courseId !== "string" || !courseId.trim() || courseId.length > 200 || /[\/\\\0]/.test(courseId)) {
+    throw new ReadinessServiceError("NOT_FOUND", "Module offering is unavailable.");
+  }
+}
+
+export async function loadOffering(tx: Tx, courseId: string) {
+  const [row] = await loadOfferings(tx, courseId);
+  if (!row) throw new ReadinessServiceError("NOT_FOUND", "Module offering is unavailable.");
+  // A temporary comparison with the open review, never stored or used for
+  // authorization. All four lists have stable ordering, including raw marks.
+  const version = createHash("sha256")
+    .update(JSON.stringify([row.course, row.assessments, row.marks, row.results]))
+    .digest("hex");
+  return { ...row, version };
+}
+
+async function publicationDetails(tx: Tx, results: ReadinessInput["results"]) {
+  const published = results.filter((row) => row.status === "PUBLISHED");
+  if (!published.length) return null;
+  const { publishedAt, publishedById } = published[0];
+  const sameTime = publishedAt && published.every((row) =>
+    row.publishedAt?.getTime() === publishedAt.getTime() && row.calculatedAt && row.calculatedAt <= publishedAt);
+  const samePublisher = publishedById && published.every((row) => row.publishedById === publishedById);
+  // Users has no administrator name field. Match the shared session display name
+  // only when the records identify one verified administrator.
+  const admin = samePublisher && await tx.users.findFirst({
+    where: { id: publishedById, role: "ADMIN" }, select: { id: true },
+  });
+  return {
+    count: published.length,
+    publishedAt: sameTime ? publishedAt.toISOString() : null,
+    publisher: admin ? "Administrator" : null,
+  };
+}
+
+export function createReadinessService(db: PrismaClient) {
+  async function read<T>(userId: string, query: (tx: Tx) => Promise<T>): Promise<T> {
+    try {
+      return await db.$transaction(async (tx) => {
+        await tx.$executeRaw`SET TRANSACTION READ ONLY`;
+        await requireActiveAdmin(tx, userId);
+        return query(tx);
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+    } catch (error) {
+      if (error instanceof ReadinessServiceError) throw error;
+      throw new ReadinessServiceError("UNAVAILABLE", "Unable to load result readiness. Please try again.");
+    }
+  }
+
+  function getDashboard(userId: string) {
+    return read(userId, async (tx) => {
+      const rows = await loadOfferings(tx);
+      return summarizeOfferings(rows.map((row) => row.summary));
+    });
+  }
+
+  function getDashboardPage(userId: string, params: SearchParams) {
+    return read(userId, async (tx) => {
+      const courses = await tx.courses.findMany({
+        select: { id: true, code: true, name: true, semester: true, groupNumber: true },
+      });
+      const assignments = await teachingAssignments(tx);
+      const catalog = filterCatalog(courses.map((course) => ({
+        ...course, lecturers: assignments.get(course.id) ?? [],
+      })), params);
+      const ids = catalog.matched.map((item) => item.id);
+      const summaries = [];
+      for (let start = 0; start < ids.length; start += 100) {
+        const batch = await loadOfferings(tx, ids.slice(start, start + 100));
+        summaries.push(...batch.map((row) => row.summary));
+      }
+      return dashboardPage(catalog, summaries);
+    });
+  }
+
+  function getOffering(userId: string, courseId: string) {
+    return read(userId, async (tx) => {
+      validateCourseId(courseId);
+      const source = await loadOffering(tx, courseId);
+      const { course, assessments, marks, summary, resultByEnrolment, version } = source;
+      const lecturers = (await teachingAssignments(tx, courseId)).get(courseId) ?? [];
+      return {
+        summary, version,
+        publication: await publicationDetails(tx, source.results),
+        publicationIssue: publicationIssue(source, new Date()),
+        lecturers: lecturers.map((person) => person.name),
+        enrolments: course.enrolments.map(({ id, student }) => {
+          const result = resultByEnrolment.get(id);
+          return {
+            id, studentNumber: student.studentId, name: `${student.firstName} ${student.lastName}`,
+            academicStatus: student.status, resultStatus: result?.status ?? null,
+            finalPercentage: result?.finalPercentage?.toFixed(2) ?? null,
+            grade: result?.grade ?? null, outcome: result?.outcome ?? null,
+          };
+        }),
+        assessments: assessments.map(({ id, name, type, status, maxMark, weight, releasedAt }) => ({
+          id, name, type, status, maxMark: maxMark.toString(), weight: weight.toString(),
+          releasedAt: releasedAt?.toISOString() ?? null,
+        })),
+        releasedMarks: marks
+          .filter((mark) => mark.assessmentCourse === courseId && mark.enrolmentCourse === courseId)
+          .map(({ assessmentId, enrolmentId, score }) => ({ assessmentId, enrolmentId, score: score?.toString() ?? null })),
+      };
+    });
+  }
+
+  return { getDashboard, getDashboardPage, getOffering };
+}
+
+export type OfferingDetail = Awaited<ReturnType<ReturnType<typeof createReadinessService>["getOffering"]>>;
