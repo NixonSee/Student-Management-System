@@ -1,8 +1,7 @@
 import Link from "next/link";
 import type { Prisma } from "@/generated/prisma/client";
-import PortalIcon from "@/components/shared/PortalIcon";
+import { Avatar, Icon } from "@/components/ui";
 import { statusLabels } from "@/lib/student/fields";
-import styles from "./admin.module.css";
 
 export const summaryFields = {
   id: true, firstName: true, lastName: true, studentId: true, status: true,
@@ -11,44 +10,52 @@ export const summaryFields = {
 
 type Summary = Prisma.StudentGetPayload<{ select: typeof summaryFields }>;
 
+const statusTones = { ACTIVE: "b-ok", INACTIVE: "b-neu", GRADUATED: "b-info", SUSPENDED: "b-bad" } as const;
+
 export function RegisterLink() {
-  return <Link className={styles.primaryButton} href="/admin/students/new">
-    <PortalIcon name="plus" size={17} /> Register student
-  </Link>;
+  return <Link className="btn btn-primary" href="/admin/students/new"><Icon name="userPlus"/>Register student</Link>;
 }
 
 export function Status({ status }: Pick<Summary, "status">) {
-  return <span className={styles.status} data-status={status}>{statusLabels[status]}</span>;
+  return <span className={`badge ${statusTones[status]}`}>{statusLabels[status]}</span>;
 }
 
 export default function StudentTable({ students, compact = false }: { students: Summary[]; compact?: boolean }) {
   return (
-    <div className={styles.tableWrap}>
-      <table className={styles.table}>
+    <div className="tbl-wrap">
+      <table className="tbl">
         <thead><tr>
-          <th>Student</th>
-          <th>Programme</th>
-          {!compact && <th>Intake</th>}
-          <th>Status</th>
-          <th><span className="sr-only">Open profile</span></th>
+          <th scope="col">Student</th>
+          {!compact && <th scope="col" className="hide-sm">Student ID</th>}
+          <th scope="col">Programme</th>
+          <th scope="col">Intake</th>
+          {!compact && <th scope="col" className="c hide-sm">Year</th>}
+          <th scope="col">Status</th>
+          <th scope="col"><span className="sr-only">Open profile</span></th>
         </tr></thead>
         <tbody>
-          {students.map((student) => (
-            <tr key={student.id}>
-              <td>
-                <Link href={`/admin/students/${student.id}`} className={styles.person}>
-                  <span className={styles.avatar} aria-hidden="true">{student.firstName[0]}{student.lastName[0]}</span>
-                  <span>{student.firstName} {student.lastName}
-                    <small>{student.studentId}{!compact && <> · {student.user.email}</>}</small>
-                  </span>
-                </Link>
-              </td>
-              <td>{student.programme}{!compact && <small>Year {student.yearOfStudy}</small>}</td>
-              {!compact && <td>{student.intake}</td>}
-              <td><Status status={student.status} /></td>
-              <td><PortalIcon name="chevron" className={styles.chevron} size={16} /></td>
-            </tr>
-          ))}
+          {students.map((student) => {
+            const name = `${student.firstName} ${student.lastName}`;
+            return (
+              <tr key={student.id} className="row-link">
+                <td>
+                  <div className="who">
+                    <Avatar name={name} id={student.studentId}/>
+                    <div>
+                      <b><Link href={`/admin/students/${student.id}`} className="row-target name-link">{name}</Link></b>
+                      <small>{compact ? student.studentId : student.user.email}</small>
+                    </div>
+                  </div>
+                </td>
+                {!compact && <td className="code hide-sm">{student.studentId}</td>}
+                <td className="wrap">{student.programme}</td>
+                <td>{student.intake}</td>
+                {!compact && <td className="c hide-sm">{student.yearOfStudy}</td>}
+                <td><Status status={student.status}/></td>
+                <td className="r row-chev"><Icon name="chevronRight"/></td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </div>

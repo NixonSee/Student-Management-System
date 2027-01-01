@@ -1,10 +1,9 @@
 import type { AssessmentStatus } from "@/lib/lecturer/types";
-import ui from "@/components/shared/portal-theme.module.css";
 
 const statusStyles: Record<AssessmentStatus, string> = {
-  DRAFT: ui.draft,
-  SUBMITTED: ui.submitted,
-  RELEASED: ui.released,
+  DRAFT: "badge b-warn",
+  SUBMITTED: "badge b-info",
+  RELEASED: "badge b-ok",
 };
 
 const statusLabels: Record<AssessmentStatus, string> = {
@@ -14,5 +13,5 @@ const statusLabels: Record<AssessmentStatus, string> = {
 };
 
 export default function AssessmentStatusBadge({ status }: { status: AssessmentStatus }) {
-  return <span className={`${ui.badge} ${statusStyles[status]}`}>{statusLabels[status]}</span>;
+  return <span className={statusStyles[status]}>{statusLabels[status]}</span>;
 }

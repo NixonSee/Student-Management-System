@@ -1,5 +1,5 @@
-import styles from "../student.module.css";
+import { PageSkeleton } from "@/components/ui";
 
 export default function Loading() {
-  return <main className={styles.profile}><p role="status">Loading examination results…</p></main>;
+  return <PageSkeleton label="Loading examination results…" title="Examination Results" tiles={5}/>;
 }

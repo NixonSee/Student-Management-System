@@ -1,13 +1,29 @@
+import type { CSSProperties } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireRole } from "@/lib/auth/server";
 import { getPrisma } from "@/lib/db/prisma";
-import PortalIcon from "@/components/shared/PortalIcon";
+import { Avatar, Crumbs, Icon } from "@/components/ui";
+import { FlashToast } from "@/components/ui/Toast";
 import { Status } from "../../StudentTable";
-import styles from "../../admin.module.css";
 import { genderLabels } from "@/lib/student/fields";
 import ActivationCode from "../ActivationCode";
 import StudentForm from "../StudentForm";
+
+type Detail = [label: string, value: string | number | null | undefined];
+
+function Details({ title, items }: { title: string; items: Detail[] }) {
+  return (
+    <section className="panel" aria-label={title}>
+      <div className="panel-h"><h2>{title}</h2></div>
+      <dl className="dl" style={{ "--n": 2 } as CSSProperties}>
+        {items.map(([label, value]) => (
+          <div key={label}><dt>{label}</dt><dd className={value || value === 0 ? undefined : "muted"}>{value || value === 0 ? value : "Not provided"}</dd></div>
+        ))}
+      </dl>
+    </section>
+  );
+}
 
 export default async function StudentProfile({ params, searchParams }: {
   params: Promise<{ id: string }>;
@@ -32,40 +48,57 @@ export default async function StudentProfile({ params, searchParams }: {
         yearOfStudy: String(yearOfStudy), dateOfBirth: birth ?? "", gender: gender ?? "",
         phoneNumber: phoneNumber ?? "", address: address ?? "",
       },
-    }} />;
+    }}/>;
   }
-
-  const details = [
-    ["Student ID", studentId], ["University email", user.email],
-    ["Programme", programme], ["Intake", intake],
-    ["Year of study", yearOfStudy], ["Account sign-in", user.status === "ACTIVE" ? "Enabled" : "Disabled"],
-    ["Date of birth", birth], ["Gender", gender && genderLabels[gender]],
-    ["Phone number", phoneNumber], ["Address", address],
-  ];
+  const name = `${firstName} ${lastName}`;
+  const signInEnabled = user.status === "ACTIVE";
 
   return (
     <>
-      <header className={styles.header}>
-        <div>
-          <Link className={styles.back} href="/admin/students">Student management</Link>
-          <h1 className={styles.heading}>{firstName} {lastName}</h1>
+      <Crumbs items={[{ label: "Student management", href: "/admin/students" }, { label: name }]}/>
+      {(saved === "registered" || saved === "updated") && <FlashToast param="saved" message={`Student ${saved} successfully.`}/>}
+      <section className="panel mb">
+        <div className="prof">
+          <Avatar name={name} id={studentId} size="lg"/>
+          <div className="grow">
+            <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+              <h1>{name}</h1><Status status={status}/>
+            </div>
+            <div className="meta">
+              <span><Icon name="idcard" size={16}/>{studentId}</span>
+              <span><Icon name="grad" size={16}/>{programme}</span>
+              <span><Icon name="calendar" size={16}/>Intake {intake}, Year {yearOfStudy}</span>
+            </div>
+          </div>
+          <div className="acts">
+            <Link className="btn btn-secondary" href="/admin/students"><Icon name="arrowLeft"/>Student management</Link>
+            <Link className="btn btn-primary" href={`/admin/students/${id}?edit=1`}><Icon name="pen"/>Edit student</Link>
+          </div>
         </div>
-        <Link className={styles.primaryButton} href={`/admin/students/${id}?edit=1`}>
-          <PortalIcon name="edit" size={17} /> Edit student
-        </Link>
-      </header>
-      {(saved === "registered" || saved === "updated") &&
-        <p role="status" className={styles.success}>Student {saved} successfully.</p>}
-      <section className={styles.panel}>
-        <div className={styles.sectionHeader}><h2>Student profile</h2><Status status={status} /></div>
-        <dl className={`${styles.fields} ${styles.details}`}>
-          {details.map(([label, value]) => (
-            <div key={label}><dt>{label}</dt><dd>{value || "Not provided"}</dd></div>
-          ))}
-        </dl>
       </section>
-      {user.status === "DISABLED" && status === "ACTIVE" &&
-        <ActivationCode studentId={id} email={user.email} />}
+      <div className="layout cols-main">
+        <div className="stack">
+          <Details title="Student profile" items={[
+            ["Student ID", studentId], ["University email", user.email],
+          ]}/>
+          <Details title="Academic information" items={[
+            ["Programme", programme], ["Intake", intake], ["Year of study", yearOfStudy],
+          ]}/>
+          <Details title="Personal information" items={[
+            ["Date of birth", birth], ["Gender", gender && genderLabels[gender]],
+            ["Phone number", phoneNumber], ["Address", address],
+          ]}/>
+        </div>
+        <aside className="stack">
+          <section className="panel" aria-labelledby="sign-in-title">
+            <div className="panel-h">
+              <div><h2 id="sign-in-title">Account sign-in</h2><p>{signInEnabled ? "The student can sign in." : "Sign-in stays disabled until account activation."}</p></div>
+              <span className={signInEnabled ? "badge b-ok" : "badge b-warn"}>{signInEnabled ? "Enabled" : "Disabled"}</span>
+            </div>
+            {user.status === "DISABLED" && status === "ACTIVE" && <ActivationCode studentId={id} email={user.email}/>}
+          </section>
+        </aside>
+      </div>
     </>
   );
 }

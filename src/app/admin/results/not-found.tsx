@@ -1,11 +1,11 @@
 import Link from "next/link";
-import ui from "@/components/shared/portal-theme.module.css";
+import { Empty, Icon } from "@/components/ui";
 
 export default function OfferingNotFound() {
   return (
-    <section className={`${ui.panel} p-6`}>
-      <h1 className="mb-4 text-lg font-semibold">Module offering unavailable</h1>
-      <Link href="/admin/results" className={ui.secondaryButton}>Back to Examination Results</Link>
+    <section className="panel">
+      <Empty title="Module offering unavailable" icon="layers"
+        action={<Link href="/admin/results" className="btn btn-secondary"><Icon name="arrowLeft"/>Back to Examination Results</Link>}/>
     </section>
   );
 }
