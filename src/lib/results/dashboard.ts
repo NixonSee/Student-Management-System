@@ -37,7 +37,7 @@ export function resultsHref(filters: DashboardFilters, courseId?: string) {
   }
   if (filters.size !== 10) params.set("size", String(filters.size));
   if (filters.page > 1) params.set("page", String(filters.page));
-  const path = courseId ? "/admin/results/" + encodeURIComponent(courseId) : "/admin/results";
+  const path = courseId ? "/admin/results/" + encodeURIComponent(courseId) : "/admin/results/modules";
   return params.size ? path + "?" + params : path;
 }
 

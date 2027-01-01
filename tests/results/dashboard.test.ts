@@ -67,7 +67,7 @@ test("review links and return links keep only supported query parameters", () =>
     size: "25", page: "3", returnTo: "https://example.invalid" });
   const suffix = "?semester=all&q=A+%26+B&group=2&lecturer=p2&status=DRAFT&size=25&page=3";
   assert.equal(resultsHref(filters, "course-2"), "/admin/results/course-2" + suffix);
-  assert.equal(resultsHref(filters), "/admin/results" + suffix);
+  assert.equal(resultsHref(filters), "/admin/results/modules" + suffix);
 });
 
 test("matching rows are counted before paging and page boundaries never duplicate modules", () => {

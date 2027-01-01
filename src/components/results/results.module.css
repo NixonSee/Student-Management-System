@@ -169,3 +169,16 @@
   .cards article, .metrics article { align-items: start; flex-direction: column; }
   .chart ol { gap: 2px; }
 }
+
+/* Examination Results and Semester Review */
+.nowrap { white-space: nowrap; }
+.table .progressCell { min-width: 150px; }
+.progressCell progress { margin-top: 7px; }
+.tabs { margin-top: 2px; }
+.requirements { list-style: disc; margin: 0; padding-left: 16px; font-size: 12px; line-height: 1.5; }
+.requirements li + li { margin-top: 2px; }
+.summaryPanel { display: grid; gap: 14px; padding: 18px 22px; }
+.summaryPanel progress { max-width: 420px; }
+.summaryPanel p { font-size: 13px; }
+.owners { display: grid; gap: 18px; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
+.owners h3 { font-size: 14px; font-weight: 650; margin-bottom: 6px; }

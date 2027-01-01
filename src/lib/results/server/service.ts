@@ -4,6 +4,10 @@ import { Prisma, type PrismaClient } from "../../../generated/prisma/client";
 import { assessReadiness, summarizeOfferings, type ReadinessInput } from "../readiness";
 import { publicationIssue } from "../publication";
 import { previewOffering, previewView } from "../preview";
+import {
+  cohortBoard, cohortDetail, effectiveSummary, readCohortFilters, readCohortKey, readReviewNav, semesterOptions, semesterScope,
+  type CohortSource,
+} from "../cohort-dashboard";
 import { dashboardPage, filterCatalog, type Lecturer, type SearchParams } from "../dashboard";
 
 export class ReadinessServiceError extends Error {
@@ -55,7 +59,8 @@ async function loadOfferings(tx: Tx, scope?: string | string[]) {
       enrolments: {
         select: {
           id: true, courseId: true, studentId: true, registeredAt: true, registeredById: detail,
-          student: { select: { status: true, firstName: detail, lastName: detail, studentId: detail } },
+          // Programme and intake identify semester results; names appear in the Semester Review.
+          student: { select: { status: true, firstName: true, lastName: true, studentId: true, programme: true, intake: true } },
         },
         orderBy: { studentId: "asc" },
       },
@@ -136,6 +141,37 @@ export async function loadOffering(tx: Tx, courseId: string) {
     .update(JSON.stringify([row.course, row.assessments, row.marks, row.results]))
     .digest("hex");
   return { ...row, version };
+}
+
+// Every module group in the semester scope, with its cohort readiness and preview.
+// Nothing is written; previews are calculated in this read-only snapshot.
+async function loadCohortSources(tx: Tx, courses: { id: string; semester: string }[], semester: string) {
+  const ids = semesterScope(courses, semester);
+  const assignments = await teachingAssignments(tx);
+  const sources: CohortSource[] = [];
+  for (let start = 0; start < ids.length; start += 100) {
+    for (const { course, assessments, marks, results } of await loadOfferings(tx, ids.slice(start, start + 100))) {
+      const preview = previewOffering({ ...course, assessments, marks, results });
+      const people = (s: { programme: string; intake: string }) => ({ programme: s.programme, intake: s.intake });
+      sources.push({
+        offering: {
+          id: course.id, code: course.code, name: course.name, semester: course.semester, groupNumber: course.groupNumber,
+          students: course.enrolments.map(({ studentId, student }) => ({ studentId, ...people(student) })),
+          summary: effectiveSummary(preview),
+        },
+        lecturers: (assignments.get(course.id) ?? []).map(({ id, name }) => ({ id, name })),
+        enrolments: course.enrolments.map(({ id, studentId, student }) => ({
+          id, studentId, studentNumber: student.studentId, ...people(student),
+          name: [student.firstName, student.lastName].join(" ").trim(),
+        })),
+        results: results.map(({ enrolmentId, status, finalPercentage, grade, outcome }) => ({
+          enrolmentId, status, finalPercentage: finalPercentage?.toFixed(2) ?? null, grade, outcome,
+        })),
+        preview: previewView(preview),
+      });
+    }
+  }
+  return sources;
 }
 
 async function publicationDetails(tx: Tx, results: ReadinessInput["results"]) {
@@ -230,7 +266,28 @@ export function createReadinessService(db: PrismaClient) {
     });
   }
 
-  return { getDashboard, getDashboardPage, getOffering };
+  // Semester results: cohorts are grouped and assessed before any filter is applied.
+  function getCohortBoard(userId: string, params: SearchParams) {
+    return read(userId, async (tx) => {
+      const courses = await tx.courses.findMany({ select: { id: true, semester: true } });
+      const semesters = semesterOptions(courses);
+      const filters = readCohortFilters(params, semesters);
+      return cohortBoard(await loadCohortSources(tx, courses, filters.semester), filters, semesters);
+    });
+  }
+
+  function getCohortSemester(userId: string, params: SearchParams) {
+    return read(userId, async (tx) => {
+      const key = readCohortKey(params);
+      if (!key) throw new ReadinessServiceError("NOT_FOUND", "Semester results are unavailable.");
+      const courses = await tx.courses.findMany({ select: { id: true, semester: true } });
+      const detail = cohortDetail(await loadCohortSources(tx, courses, key.semester), key, readReviewNav(params));
+      if (!detail) throw new ReadinessServiceError("NOT_FOUND", "Semester results are unavailable.");
+      return detail;
+    });
+  }
+
+  return { getDashboard, getDashboardPage, getOffering, getCohortBoard, getCohortSemester };
 }
 
 export type OfferingDetail = Awaited<ReturnType<ReturnType<typeof createReadinessService>["getOffering"]>>;

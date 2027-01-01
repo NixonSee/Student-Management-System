@@ -13,18 +13,20 @@ function submit(event: ChangeEvent<HTMLSelectElement>) {
 }
 
 // The semester and page size selectors belong to the same GET form as the filters.
-export function FilterSelect({ name, value, children }: { name: string; value: string | number; children: ReactNode }) {
+export function FilterSelect({ name, value, children, form = "offering-filters" }: {
+  name: string; value: string | number; children: ReactNode; form?: string;
+}) {
   return (
-    <select key={value} form="offering-filters" name={name} className={ui.field} defaultValue={value} onChange={submit}>
+    <select key={value} form={form} name={name} className={ui.field} defaultValue={value} onChange={submit}>
       {children}
     </select>
   );
 }
 
-export function PageSize({ size }: { size: number }) {
+export function PageSize({ size, form }: { size: number; form?: string }) {
   return (
     <label className={styles.size}>Rows per page
-      <FilterSelect name="size" value={size}>{pageSizes.map((n) => <option key={n}>{n}</option>)}</FilterSelect>
+      <FilterSelect name="size" value={size} form={form}>{pageSizes.map((n) => <option key={n}>{n}</option>)}</FilterSelect>
     </label>
   );
 }
@@ -32,7 +34,7 @@ export function PageSize({ size }: { size: number }) {
 export default function DashboardFilters({ filters, options }: Pick<DashboardPage, "filters" | "options">) {
   const reset = resultsHref({ ...filters, q: "", group: "", lecturer: "", status: "", page: 1 });
   return (
-    <Form id="offering-filters" action="/admin/results" scroll={false} className={styles.filters}>
+    <Form id="offering-filters" action="/admin/results/modules" scroll={false} className={styles.filters}>
       <label>Search modules
         <input key={filters.q} className={ui.field} type="search" name="q" maxLength={200}
           placeholder="Code, name or lecturer" defaultValue={filters.q}/>

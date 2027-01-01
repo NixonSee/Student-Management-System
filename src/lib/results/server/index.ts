@@ -14,6 +14,16 @@ export async function getResultsDashboard() {
   return createReadinessService(getPrisma()).getDashboard(admin.id);
 }
 
+export async function getSemesterResultsPage(params: SearchParams) {
+  const admin = await requireRole("ADMIN");
+  return createReadinessService(getPrisma()).getCohortBoard(admin.id, params);
+}
+
+export async function getSemesterReview(params: SearchParams) {
+  const admin = await requireRole("ADMIN");
+  return createReadinessService(getPrisma()).getCohortSemester(admin.id, params);
+}
+
 export async function getOfferingReadiness(courseId: string) {
   const admin = await requireRole("ADMIN");
   return createReadinessService(getPrisma()).getOffering(admin.id, courseId);
