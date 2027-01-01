@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Prisma } from "../../src/generated/prisma/client";
-import { assessReadiness, summarizeOfferings, type ReadinessInput } from "../../src/lib/results/readiness";
+import {
+  assessReadiness, assessReplaceableReadiness, summarizeOfferings, type ReadinessInput,
+} from "../../src/lib/results/readiness";
 
 const source = new Date("2026-11-10T01:00:00Z");
 const calculatedAt = new Date("2026-11-11T01:00:00Z");
@@ -244,6 +246,105 @@ test("inconsistent publication metadata remains locked", () => {
   const input = withResults("PUBLISHED");
   input.results[0].publishedAt = source;
   assert.equal(blocked(input, "INVALID_RESULT").locked, true);
+});
+
+// Cohort readiness: stored drafts are replaced from current validated marks.
+function replaceable(input: ReadinessInput, code?: string) {
+  const result = assessReplaceableReadiness(input);
+  assert.equal(result.draftOperation, null);
+  if (code) {
+    assert.equal(result.status, "BLOCKED", code);
+    assert.ok(result.issues.some((issue) => issue.code === code), code);
+  }
+  return result;
+}
+
+test("replaceable readiness matches module readiness when no results exist", () => {
+  for (const input of [offering(), { ...offering(), marks: [] }, { ...offering(), enrolments: [], marks: [] }]) {
+    const { draftOperation, ...module } = assessReadiness(input);
+    const { draftOperation: none, ...cohort } = replaceable(input);
+    assert.deepEqual(cohort, module);
+    assert.equal(none, null);
+    assert.equal(draftOperation, module.status === "READY" ? "generate" : null);
+  }
+});
+
+test("outdated draft values are ignored when drafts are replaceable", () => {
+  const changes: ((input: ReadinessInput) => void)[] = [
+    (input) => { input.marks[1].updatedAt = later; },
+    (input) => { input.assessments[0].updatedAt = later; },
+    (input) => { input.enrolments[0].registeredAt = later; },
+    (input) => { input.results.pop(); },
+    (input) => { input.results = []; },
+    (input) => { Object.assign(input.results[0], { grade: "B", outcome: "FAIL", finalPercentage: 12.345 }); },
+    (input) => { Object.assign(input.results[0], { finalPercentage: null, grade: null, outcome: null }); },
+    (input) => { input.results[0].calculatedAt = null; },
+    (input) => { input.enrolments.push({ ...input.enrolments[0], id: "e3", studentId: "s3", registeredAt: later });
+      input.marks.push({ ...input.marks[0], enrolmentId: "e3" }, { ...input.marks[2], enrolmentId: "e3" }); },
+  ];
+  for (const change of changes) {
+    const input = withResults("DRAFT");
+    change(input);
+    assert.equal(assessReadiness(input).status, input.results.length ? "BLOCKED" : "READY");
+    const result = replaceable(input);
+    assert.equal(result.status, "READY");
+    assert.equal(result.canCalculate, true);
+    assert.equal(result.locked, false);
+    assert.equal(result.draftCount, input.results.length);
+    assert.deepEqual(result.issues, []);
+  }
+  assert.equal(replaceable(withResults("DRAFT")).status, "READY");
+});
+
+test("replaceable drafts never bypass source validation", () => {
+  const cases: [string, (input: ReadinessInput) => void][] = [
+    ["MISSING_MARKS", (input) => { input.marks.pop(); }],
+    ["INVALID_SCORE", (input) => { input.marks[0].score = 51; }],
+    ["UNRELEASED", (input) => { input.assessments[0].status = "SUBMITTED"; }],
+    ["WEIGHT_TOTAL", (input) => { input.assessments[0].weight = 30; }],
+    ["DUPLICATE_MARK", (input) => { input.marks[0] = input.marks[1]; }],
+    ["MARK_RELATIONSHIP", (input) => { input.marks.push({ ...input.marks[0], enrolmentId: "other" }); }],
+    ["INVALID_ROSTER", (input) => { input.enrolments[1].studentId = input.enrolments[0].studentId; }],
+    ["INVALID_ASSESSMENTS", (input) => { input.assessments[0].courseId = "other"; }],
+  ];
+  for (const [code, change] of cases) {
+    const input = withResults("DRAFT");
+    change(input);
+    replaceable(input, code);
+  }
+});
+
+test("replaceable drafts still block duplicate, displaced or published-looking records", () => {
+  const duplicate = withResults("DRAFT");
+  duplicate.results.push({ ...duplicate.results[0] });
+  replaceable(duplicate, "RESULT_ROSTER");
+
+  const displaced = withResults("DRAFT");
+  displaced.results[1].enrolmentId = "removed";
+  replaceable(displaced, "RESULT_ROSTER");
+
+  for (const change of [{ publishedAt: later }, { publishedById: "admin" }]) {
+    const input = withResults("DRAFT");
+    Object.assign(input.results[0], change);
+    assert.match(replaceable(input, "INVALID_RESULT").issues[0].message, /publication details/);
+  }
+});
+
+test("published rows keep full checks when drafts are replaceable", () => {
+  const published = replaceable(withResults("PUBLISHED"));
+  assert.deepEqual([published.status, published.locked, published.publishedCount], ["PUBLISHED", true, 2]);
+
+  const mixed = withResults("PUBLISHED");
+  mixed.results[1] = withResults("DRAFT").results[1];
+  assert.equal(replaceable(mixed, "MIXED_RESULTS").locked, true);
+
+  const metadata = withResults("PUBLISHED");
+  metadata.results[0].publishedAt = source;
+  assert.equal(replaceable(metadata, "INVALID_RESULT").locked, true);
+
+  const partial = withResults("PUBLISHED");
+  partial.results.pop();
+  replaceable(partial, "RESULT_ROSTER");
 });
 
 test("dashboard counts include each offering exactly once", () => {
