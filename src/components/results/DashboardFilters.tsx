@@ -1,29 +1,24 @@
 "use client";
 
-import type { ChangeEvent, ReactNode } from "react";
-import ui from "@/components/shared/portal-theme.module.css";
+import SelectMenu, { type SelectOption } from "@/components/ui/SelectMenu";
 import { pageSizes } from "@/lib/results/dashboard";
-import styles from "./results.module.css";
 
-function submit(event: ChangeEvent<HTMLSelectElement>) {
-  event.currentTarget.form?.requestSubmit();
-}
-
-// Selectors outside a GET form still belong to it through the form attribute.
-export function FilterSelect({ name, value, children, form }: {
-  name: string; value: string | number; children: ReactNode; form: string;
+// Selectors outside a GET form still belong to it through the form attribute, and submit it on change.
+export function FilterSelect({ name, value, options, form, label, variant = "pill" }: {
+  name: string; value: string | number; options: readonly SelectOption[]; form: string; label: string; variant?: "pill" | "sm";
 }) {
   return (
-    <select key={value} form={form} name={name} className={ui.field} defaultValue={value} onChange={submit}>
-      {children}
-    </select>
+    <SelectMenu key={String(value)} form={form} name={name} defaultValue={String(value)} options={options}
+      label={label} variant={variant} submitOnChange/>
   );
 }
 
 export function PageSize({ size, form }: { size: number; form: string }) {
   return (
-    <label className={styles.size}>Rows per page
-      <FilterSelect name="size" value={size} form={form}>{pageSizes.map((n) => <option key={n}>{n}</option>)}</FilterSelect>
-    </label>
+    <div className="page-size">
+      <span aria-hidden="true">Rows per page</span>
+      <FilterSelect name="size" value={size} form={form} label="Rows per page" variant="sm"
+        options={pageSizes.map((n) => ({ value: String(n), label: String(n) }))}/>
+    </div>
   );
 }

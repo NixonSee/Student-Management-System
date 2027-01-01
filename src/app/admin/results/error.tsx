@@ -1,13 +1,14 @@
 "use client";
 
-import ui from "@/components/shared/portal-theme.module.css";
+import { Empty, Icon } from "@/components/ui";
 
 export default function ResultsError({ retry }: { retry: () => void }) {
   return (
-    <section className={`${ui.panel} p-6`} role="alert">
-      <h1 className="mb-3 font-semibold">Unable to load examination results</h1>
-      <p className="mb-4 text-sm">Please try again. If the problem continues, contact the portal administrator.</p>
-      <button type="button" className={ui.secondaryButton} onClick={retry}>Try again</button>
+    <section className="panel" role="alert">
+      <Empty title="Unable to load examination results" icon="alert"
+        action={<button type="button" className="btn btn-secondary" onClick={retry}><Icon name="refresh"/>Try again</button>}>
+        Please try again. If the problem continues, contact the portal administrator.
+      </Empty>
     </section>
   );
 }

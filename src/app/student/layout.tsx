@@ -1,24 +1,21 @@
 import type { ReactNode } from "react";
-import PortalIcon from "@/components/shared/PortalIcon";
-import UniversityBrand from "@/components/shared/UniversityBrand";
+import AppShell, { type ShellNavGroup } from "@/components/ui/AppShell";
 import { logoutAction } from "@/lib/auth/actions";
 import { requireRole } from "@/lib/auth/server";
-import ui from "../admin/admin.module.css";
-import styles from "./student.module.css";
-import StudentNav from "./StudentNav";
+
+const groups: ShellNavGroup[] = [{
+  label: "My studies",
+  items: [
+    { label: "My Profile", href: "/student", icon: "idcard", exact: true },
+    { label: "Examination Results", href: "/student/results", icon: "results", exact: true },
+  ],
+}];
 
 export default async function StudentLayout({ children }: { children: ReactNode }) {
-  await requireRole("STUDENT");
+  const user = await requireRole("STUDENT");
   return (
-    <div className={styles.page}>
-      <header className={styles.top}>
-        <UniversityBrand />
-        <StudentNav />
-        <form action={logoutAction}>
-          <button type="submit" className={ui.secondaryButton}><PortalIcon name="logout" size={18} /> Sign out</button>
-        </form>
-      </header>
+    <AppShell roleLabel="Student" homeHref="/student" groups={groups} accountName={user.name} accountDetail="Student" signOutAction={logoutAction}>
       {children}
-    </div>
+    </AppShell>
   );
 }

@@ -1,11 +1,10 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { Icon } from "@/components/ui";
 import { Breadcrumbs, StatusBadge } from "@/components/results/ResultsNav";
 import Readiness from "@/components/results/Readiness";
 import Performance from "@/components/results/Performance";
 import StudentBreakdown from "@/components/results/StudentBreakdown";
-import ui from "@/components/shared/portal-theme.module.css";
-import styles from "@/components/results/results.module.css";
 import { reviewBackHref } from "@/lib/results/cohort-links";
 import type { SearchParams } from "@/lib/results/dashboard";
 import { prepareReview } from "@/lib/results/review";
@@ -29,17 +28,18 @@ export default async function OfferingReview({ params, searchParams }: {
   return (
     <>
       <Breadcrumbs back={origin.board} middle={semester ?? undefined} code={summary.code}/>
-      <header className={styles.header}>
+      <header className="ph">
         <div>
-          <div className={styles.headingRow}><h1 className={ui.heading}>{summary.name}</h1><StatusBadge status={summary.status}/></div>
+          <div className="title-row"><h1>{summary.name}</h1><StatusBadge status={summary.status}/>
+            <span className="badge b-neu no-dot"><Icon name="eye" size={14}/>Read-only review</span></div>
           <p>{summary.code} · Semester {summary.semester} · Teaching Group {summary.groupNumber}</p>
         </div>
-        <Link href={back} className={ui.secondaryButton}>← Back to {origin.label}</Link>
+        <div className="acts"><Link href={back} className="btn btn-secondary"><Icon name="arrowLeft"/>Back to {origin.label}</Link></div>
       </header>
-      <dl className={`${ui.panel} ${styles.facts}`}>
-        <div><dt>Assigned lecturers</dt><dd>{lecturers.join(", ") || "Unassigned"}</dd></div>
-        <div><dt>Enrolled students</dt><dd>{summary.enrolmentCount}</dd></div>
-        <div><dt>Assessments</dt><dd>{summary.assessmentCount}</dd></div>
+      <dl className="facts text mb">
+        <div style={{ background: "var(--surface)", boxShadow: "0 0 0 1px var(--line)" }}><dt>Assigned lecturers</dt><dd>{lecturers.join(", ") || "Unassigned"}</dd></div>
+        <div style={{ background: "var(--surface)", boxShadow: "0 0 0 1px var(--line)" }}><dt>Enrolled students</dt><dd>{summary.enrolmentCount}</dd></div>
+        <div style={{ background: "var(--surface)", boxShadow: "0 0 0 1px var(--line)" }}><dt>Assessments</dt><dd>{summary.assessmentCount}</dd></div>
       </dl>
       <Readiness detail={detail} review={review}/>
       <Performance display={review.display}/>

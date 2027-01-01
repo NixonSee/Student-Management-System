@@ -1,11 +1,11 @@
 import Link from "next/link";
-import ui from "@/components/shared/portal-theme.module.css";
+import { Empty, Icon } from "@/components/ui";
 
 export default function SemesterResultsNotFound() {
   return (
-    <section className={`${ui.panel} p-6`}>
-      <h1 className="mb-4 text-lg font-semibold">Semester results unavailable</h1>
-      <Link href="/admin/results" className={ui.secondaryButton}>Back to Semester Results</Link>
+    <section className="panel">
+      <Empty title="Semester results unavailable" icon="layers"
+        action={<Link href="/admin/results" className="btn btn-secondary"><Icon name="arrowLeft"/>Back to Semester Results</Link>}/>
     </section>
   );
 }

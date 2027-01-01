@@ -2,9 +2,8 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import PortalIcon from "@/components/shared/PortalIcon";
-import ui from "@/components/shared/portal-theme.module.css";
-import styles from "./course-catalog.module.css";
+import { Empty, Icon, Progress } from "@/components/ui";
+import SelectMenu from "@/components/ui/SelectMenu";
 import { courseAccent } from "@/lib/lecturer/course-accent";
 import { totalWeight } from "@/lib/lecturer/assessment-validation";
 
@@ -20,67 +19,69 @@ export default function CourseCatalog({ courses, assessments }: { courses: Cours
 
   return (
     <>
-      <header className="flex flex-wrap items-end justify-between gap-4">
+      <nav className="crumbs" aria-label="Breadcrumb">
+        <Link href="/lecturer/marks/overview">Overview</Link><Icon name="chevronRight" size={14}/><span aria-current="page">My Courses</span>
+      </nav>
+      <header className="ph">
         <div>
-          <h1 className={ui.heading}>My Courses</h1>
-          <p className={`mt-2 text-sm ${ui.muted}`}>Manage assessments for each assigned course offering.</p>
+          <h1>My Courses</h1>
+          <p>Manage assessments for each assigned course offering. <strong>{courses.length} assigned course{courses.length === 1 ? "" : "s"}</strong></p>
         </div>
-        <span className={`${ui.term} ${styles.group}`}>{courses.length} assigned course{courses.length === 1 ? "" : "s"}</span>
       </header>
-      <section className={`${ui.panel} ${ui.filterBar} ${ui.standaloneFilter}`} aria-label="Course filters">
-        <label className="text-sm font-medium">Search courses
-          <input className={ui.field} type="search" placeholder="Course name, code or group" value={search} onChange={(event) => setSearch(event.target.value)}/>
-        </label>
-        <label className="text-sm font-medium">Semester
-          <select className={ui.field} value={semester} onChange={(event) => setSemester(event.target.value)}>
-            <option value="all">All semesters</option>
-            {semesters.map((item) => <option key={item} value={item}>{item}</option>)}
-          </select>
-        </label>
+      <section className="panel mb" aria-label="Course filters">
+        <div className="toolbar">
+          <label className="searchbox">
+            <span className="sr-only">Search courses</span>
+            <Icon name="search"/>
+            <input className="input" type="search" placeholder="Course name, code or group" value={search} onChange={(event) => setSearch(event.target.value)}/>
+          </label>
+          <SelectMenu variant="pill" label="Semester" value={semester} onChange={setSemester}
+            options={[{ value: "all", label: "All semesters" }, ...semesters.map((item) => ({ value: item, label: item }))]}/>
+          <span className="grow"/>
+          <p role="status" className="hint">Showing {filtered.length} of {courses.length} courses</p>
+        </div>
       </section>
-      <section aria-label="Assigned courses" className={ui.courseGrid}>
-        {filtered.map((course) => {
-          const items = assessments.filter((assessment) => assessment.courseId === course.id);
-          const weight = totalWeight(items);
-          const draftCount = items.filter((item) => item.status === "DRAFT").length;
-          return (
-            <article key={course.id} className={`${ui.panel} ${ui.courseCard} ${styles.card}`} data-accent={courseAccent(course.id)}>
-              <div className="flex justify-between items-center gap-2">
-                <span className={`${ui.metricIcon} ${styles.courseIcon}`}><PortalIcon name="course"/></span>
-                <span className={`${ui.term} ${styles.group}`}>Group {course.groupNumber}</span>
-              </div>
-              <div>
-                <p className={`text-xs font-semibold ${ui.brandText}`}>{course.code}</p>
-                <h2 className={`mt-2 ${ui.courseCardTitle} ${styles.courseName}`}>{course.name}</h2>
-                <p className={`mt-2 text-xs ${ui.muted}`}>Semester {course.semester}</p>
-              </div>
-              <div className={styles.stats}>
-                <div className={styles.stat}>
-                  <p className={styles.statLabel}><PortalIcon name="students" size={16}/> Enrolments</p>
-                  <p className={styles.statValue}>{course.enrolledStudents}</p>
+      {filtered.length ? (
+        <section aria-label="Assigned courses" className="cards">
+          {filtered.map((course) => {
+            const items = assessments.filter((assessment) => assessment.courseId === course.id);
+            const weight = totalWeight(items);
+            const draftCount = items.filter((item) => item.status === "DRAFT").length;
+            return (
+              <article key={course.id} className="ccard" data-accent={courseAccent(course.id)}>
+                <div className="c-top">
+                  <span className="sq"><Icon name="book" size={22}/></span>
+                  <div>
+                    <span className="code">{course.code}</span>
+                    <h2>{course.name}</h2>
+                  </div>
+                  {draftCount ? <span className="badge b-warn">{draftCount} draft{draftCount === 1 ? "" : "s"}</span> : <span className="badge b-ok">No drafts</span>}
                 </div>
-                <div className={styles.stat}>
-                  <p className={styles.statLabel}><PortalIcon name="assessments" size={16}/> Assessments</p>
-                  <p className={styles.statValue}>{items.length}</p>
+                <div className="meta">
+                  <span><Icon name="users" size={16}/>{course.enrolledStudents} enrolments</span>
+                  <span><Icon name="layers" size={16}/>{items.length} assessment{items.length === 1 ? "" : "s"}</span>
+                  <span><Icon name="building" size={16}/>Group {course.groupNumber}</span>
+                  <span><Icon name="calendar" size={16}/>Semester {course.semester}</span>
                 </div>
-              </div>
-              <div>
-                <div className="flex justify-between gap-2 text-xs"><span className={ui.muted}>Allocated weight</span><strong>{weight.toFixed(2)}%</strong></div>
-                <progress value={weight} max={100} className={`${ui.progress} mt-2`} aria-label={`Allocated weight of ${course.name}`}/>
-                <p className={`text-xs ${ui.muted} ${styles.draftLabel}`}>
-                  <span className={styles.draftDot} data-empty={draftCount === 0} aria-hidden="true"/>
-                  {draftCount} draft assessment{draftCount === 1 ? "" : "s"}
-                </p>
-              </div>
-              <div className={ui.courseCardFooter}>
-                <Link href={`/lecturer/marks/${course.id}`} className={`${ui.primaryButton} w-full`}>Manage assessments <PortalIcon name="arrow" size={16}/></Link>
-              </div>
-            </article>
-          );
-        })}
-        {!filtered.length && <p className={`${ui.panel} p-6 text-sm ${ui.muted}`}>{courses.length ? "No courses match your filters." : "No courses have been assigned to you yet."}</p>}
-      </section>
-      <p role="status" className={`text-xs ${ui.muted}`}>Showing {filtered.length} of {courses.length} courses</p>
+                <div>
+                  <div className="prog-head"><small>Allocated weight</small><span>{weight.toFixed(2)}%</span></div>
+                  <Progress value={weight} label={`Allocated weight of ${course.name}`} tone={weight === 100 ? "ok" : "warn"}/>
+                  <p className="hint" style={{ marginTop: 8 }}>{draftCount} draft assessment{draftCount === 1 ? "" : "s"}</p>
+                </div>
+                <div className="foot">
+                  <Link href={`/lecturer/marks/${course.id}`} className="btn btn-primary btn-block">Manage assessments <Icon name="chevronRight" size={16}/></Link>
+                </div>
+              </article>
+            );
+          })}
+        </section>
+      ) : (
+        <section className="panel">
+          <Empty title={courses.length ? "No matching courses" : "No assigned courses"} icon="book">
+            {courses.length ? "No courses match your filters." : "No courses have been assigned to you yet."}
+          </Empty>
+        </section>
+      )}
     </>
   );
 }
