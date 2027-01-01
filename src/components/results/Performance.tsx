@@ -4,7 +4,7 @@ import type { ModuleReview } from "@/lib/results/review";
 import styles from "./results.module.css";
 
 export default function Performance({ display }: Pick<ModuleReview, "display">) {
-  const { statistics, source, reasons, publication } = display;
+  const { statistics, source, reasons } = display;
   if (!statistics) return (
     <div className={`${ui.panel} ${styles.unavailable}`}>
       <p>{source === "PREVIEW"
@@ -19,7 +19,6 @@ export default function Performance({ display }: Pick<ModuleReview, "display">) 
     <>
     {source === "PREVIEW" && <div className={`${ui.panel} ${styles.unavailable}`}>
       <p>Result preview, calculated from the current released marks. Students cannot see it until the results are published.</p>
-      {publication && <p className={publication.ready ? styles.note : styles.problem}>{publication.message}</p>}
     </div>}
     <section className={styles.performance} aria-label="Academic performance">
       <div className={styles.metrics}>

@@ -17,8 +17,13 @@ export type CohortSource = {
   offering: CohortOffering;
   lecturers: Lecturer[];
   enrolments: { id: string; studentId: string; studentNumber: string; name: string; programme: string; intake: string }[];
-  results: { enrolmentId: string; status: "DRAFT" | "PUBLISHED"; finalPercentage: string | null; grade: string | null; outcome: string | null }[];
+  results: {
+    id: string; enrolmentId: string; status: "DRAFT" | "PUBLISHED"; updatedAt: string;
+    finalPercentage: string | null; grade: string | null; outcome: string | null;
+  }[];
   preview: PreviewView;
+  // Server-only canonical snapshot of the module group's raw records, used to detect changes since review.
+  fingerprint: string;
 };
 const mixedCodes = new Set(["MIXED_INTAKE", "MIXED_PROGRAMME"]);
 const registrationCodes = new Set(["MIXED_INTAKE", "MIXED_PROGRAMME", "INVALID_COHORT_VALUE"]);

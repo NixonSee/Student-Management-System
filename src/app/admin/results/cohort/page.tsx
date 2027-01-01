@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import PortalIcon from "@/components/shared/PortalIcon";
 import ui from "@/components/shared/portal-theme.module.css";
 import CohortStudents from "@/components/results/CohortStudents";
+import PublishSemester from "@/components/results/PublishSemester";
 import { Breadcrumbs, PartialBadge, ReviewTabs, StatusBadge } from "@/components/results/ResultsNav";
 import styles from "@/components/results/results.module.css";
 import type { CohortDetail } from "@/lib/results/cohort-dashboard";
@@ -10,6 +11,7 @@ import type { SearchParams } from "@/lib/results/dashboard";
 import { getSemesterReview } from "@/lib/results/server";
 import { ReadinessServiceError } from "@/lib/results/server/service";
 
+type Detail = Awaited<ReturnType<typeof getSemesterReview>>;
 type Group = CohortDetail["groups"][number];
 
 function Release({ group }: { group: Group }) {
@@ -96,6 +98,14 @@ function ModuleProgress({ detail }: { detail: CohortDetail }) {
   );
 }
 
+// The action appears only when the server-side plan allows publication; it is re-checked at submission.
+// It stays mounted after publication so its confirmation message remains visible.
+function Publication({ detail }: { detail: Detail }) {
+  const { programme, intake, semester, version, publication } = detail;
+  return <PublishSemester cohort={{ programme, intake, semester }} version={version}
+    summary={publication.ok ? publication.summary : null}/>;
+}
+
 export default async function SemesterReview({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const detail = await getSemesterReview(await searchParams).catch((error: unknown) => {
     if (error instanceof ReadinessServiceError && error.code === "NOT_FOUND") notFound();
@@ -121,6 +131,7 @@ export default async function SemesterReview({ searchParams }: { searchParams: P
             <h2 id="semester-progress" className={styles.title}>{progress.done} of {progress.total} module groups ready or published</h2>
             <p>{message}</p>
             {partiallyPublished && <p className={styles.note}>Module groups published earlier remain unchanged.</p>}
+            <Publication detail={detail}/>
           </div>
         </div>
         <div className={styles.summaryPanel}>

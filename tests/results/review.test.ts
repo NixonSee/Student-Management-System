@@ -2,8 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Prisma, type ResultOutcome } from "../../src/generated/prisma/client";
 import { previewOffering, previewView } from "../../src/lib/results/preview";
-import { publicationIssue } from "../../src/lib/results/publication";
-import { assessReadiness, type ReadinessInput } from "../../src/lib/results/readiness";
+import { assessReadiness, assessReplaceableReadiness, type ReadinessInput } from "../../src/lib/results/readiness";
 import { finalStatistics, prepareReview, readinessChecklist, resultStatistics } from "../../src/lib/results/review";
 import type { OfferingDetail } from "../../src/lib/results/server/service";
 
@@ -26,8 +25,8 @@ function fixture(): ReadinessInput {
 
 function review(): OfferingDetail {
   return {
-    summary: assessReadiness(fixture()), version: "review", lecturers: ["Lecturer"],
-    publication: null, publicationIssue: "Draft results required.",
+    summary: assessReadiness(fixture()), lecturers: ["Lecturer"],
+    publication: null,
     preview: previewView(previewOffering(fixture())),
     assessments: [
       { id: "quiz", name: "Quiz", weight: "12.5", maxMark: "20", type: "QUIZ", status: "RELEASED", releasedAt: date.toISOString() },
@@ -110,7 +109,7 @@ test("a ready offering has no pending checks before draft generation", () => {
   assert.ok(checklist.every((item) => item.state !== "Pending"));
 });
 
-for (const status of ["DRAFT", "PUBLISHED"] as const) {
+for (const status of ["PUBLISHED"] as const) {
   test(`${status} statistics use all stored results and all eleven bands in academic order`, () => {
     const detail = completed(status);
     const stats = resultStatistics(detail);
@@ -125,15 +124,17 @@ for (const status of ["DRAFT", "PUBLISHED"] as const) {
   });
 }
 
-test("blocked, ready, incomplete, mixed and inconsistent result sets have no statistics", () => {
-  const detail = completed("DRAFT");
-  for (const status of ["READY", "BLOCKED"] as const) {
+test("stored drafts, blocked, ready, incomplete, mixed and inconsistent result sets have no statistics", () => {
+  // Stored drafts are never used for statistics; previews come from current marks.
+  assert.equal(resultStatistics(completed("DRAFT")), null);
+  const detail = completed("PUBLISHED");
+  for (const status of ["READY", "BLOCKED", "DRAFT"] as const) {
     assert.equal(resultStatistics({ ...detail, summary: { ...detail.summary, status } }), null);
   }
   assert.equal(resultStatistics({ ...detail, enrolments: detail.enrolments.slice(1) }), null);
-  detail.enrolments[0].resultStatus = "PUBLISHED";
-  assert.equal(resultStatistics(detail), null);
   detail.enrolments[0].resultStatus = "DRAFT";
+  assert.equal(resultStatistics(detail), null);
+  detail.enrolments[0].resultStatus = "PUBLISHED";
   detail.enrolments[0].grade = "F";
   assert.equal(resultStatistics(detail), null);
 });
@@ -149,7 +150,6 @@ test("a partial publication remains locked when blocked and the checklist explai
 });
 
 // Builds the review detail the same way the administrator service does.
-const now = new Date("2026-02-01T00:00:00Z");
 const calculated = new Date("2026-01-11T00:00:00Z");
 const publishedOn = new Date("2026-01-12T00:00:00Z");
 
@@ -174,13 +174,13 @@ function stored(input: ReadinessInput, status: "DRAFT" | "PUBLISHED", rows: [num
   return input;
 }
 
+// Built the way the read-only module review is: stored drafts are replaceable.
 function detailFrom(input: ReadinessInput): OfferingDetail {
-  const summary = assessReadiness(input);
+  const summary = assessReplaceableReadiness(input);
   const results = new Map(input.results.map((row) => [row.enrolmentId, row]));
   const released = new Set(input.assessments.filter((item) => item.status === "RELEASED").map((item) => item.id));
   return {
-    summary, version: "v", lecturers: [], publication: null,
-    publicationIssue: publicationIssue({ ...input, course: input, summary }, now),
+    summary, lecturers: [], publication: null,
     preview: previewView(previewOffering(input)),
     assessments: input.assessments.map(({ id, weight, maxMark, status, releasedAt }) => ({
       id, name: id, type: "QUIZ" as const, status, weight: String(weight), maxMark: String(maxMark),
@@ -203,7 +203,7 @@ function detailFrom(input: ReadinessInput): OfferingDetail {
 const finals = (view: ReturnType<typeof prepareReview>) =>
   view.students.map((student) => [student.finalPercentage, student.grade, student.outcome, student.resultLabel]);
 
-test("a ready module shows a labelled preview and explains that publication needs drafts", () => {
+test("a ready module shows a labelled preview", () => {
   // Quiz 16/20 at 40% and exam 70/100 at 60% give 74.00; 0 and 0 give 0.00.
   const view = prepareReview(detailFrom(marked([[16, 70], [0, 0]])));
   assert.deepEqual(finals(view), [["74.00", "B+", "PASS", "Preview"], ["0.00", "F-", "FAIL", "Preview"]]);
@@ -211,34 +211,20 @@ test("a ready module shows a labelled preview and explains that publication need
   assert.equal(view.display.source, "PREVIEW");
   assert.deepEqual(view.display.statistics, finalStatistics(view.students));
   assert.equal(view.display.statistics?.average, "37.00");
-  assert.deepEqual(view.display.publication, { ready: false,
-    message: "No draft results are stored. Generate draft results before publishing this module." });
-  assert.equal(view.statistics, null);
+  assert.equal("statistics" in view, false);
 });
 
-test("outdated drafts show the current preview while module publication stays unavailable", () => {
+test("outdated legacy drafts never block or appear; the review shows the current preview", () => {
   const input = stored(marked([[16, 70], [0, 0]]), "DRAFT", [[90, "A+", "PASS"], [90, "A+", "PASS"]]);
   input.marks[1].updatedAt = new Date("2026-01-20T00:00:00Z");
   const detail = detailFrom(input);
-  assert.equal(detail.summary.status, "BLOCKED");
-  assert.ok(detail.summary.issues.some((issue) => issue.code === "STALE_DRAFT"));
+  assert.deepEqual([detail.summary.status, detail.summary.draftCount], ["READY", 2]);
+  assert.equal(detail.summary.issues.some((issue) => issue.code === "STALE_DRAFT"), false);
   const view = prepareReview(detail);
   assert.deepEqual(finals(view), [["74.00", "B+", "PASS", "Preview"], ["0.00", "F-", "FAIL", "Preview"]]);
   assert.equal(JSON.stringify(view.students).includes("90.00"), false);
-  assert.equal(view.statistics, null);
-  assert.equal(view.display.publication?.ready, false);
-  assert.match(view.display.publication!.message, /^The stored draft results cannot be published\. .*Recalculate/);
-});
-
-test("current drafts match the preview and keep the existing publication statistics", () => {
-  const input = stored(marked([[16, 70], [0, 0]]), "DRAFT", [[74, "B+", "PASS"], [0, "F-", "FAIL"]]);
-  const detail = detailFrom(input);
-  assert.equal(detail.summary.status, "DRAFT");
-  assert.equal(detail.publicationIssue, null);
-  const view = prepareReview(detail);
-  assert.deepEqual(view.display.publication, { ready: true,
-    message: "The stored draft results match this preview and can be published." });
-  assert.deepEqual(view.statistics, view.display.statistics);
+  assert.equal(view.checklist.some((item) => item.label === "Draft inputs unchanged"), false);
+  assert.equal(view.display.source, "PREVIEW");
 });
 
 test("published results are shown exactly as stored, never recalculated", () => {
@@ -248,8 +234,7 @@ test("published results are shown exactly as stored, never recalculated", () => 
   assert.deepEqual(finals(view), [["80.00", "A+", "PASS", "Published"], ["55.50", "C", "PASS", "Published"]]);
   assert.equal(view.students[0].gradeDetails, "4.00 · Distinction");
   assert.equal(view.display.source, "PUBLISHED");
-  assert.equal(view.display.publication, null);
-  assert.deepEqual(view.display.statistics, view.statistics);
+  assert.deepEqual(view.display.statistics, resultStatistics(detailFrom(input)));
   assert.equal(view.display.statistics?.average, "67.75");
 });
 
@@ -259,6 +244,5 @@ test("an unavailable preview shows no finals, not even stored drafts, and gives 
   const view = prepareReview(detailFrom(input));
   assert.deepEqual(finals(view), [[null, null, null, null], [null, null, null, null]]);
   assert.equal(view.display.statistics, null);
-  assert.equal(view.display.publication, null);
   assert.ok(view.display.reasons.some((reason) => /missing/.test(reason)));
 });

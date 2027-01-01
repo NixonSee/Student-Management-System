@@ -251,7 +251,6 @@ test("inconsistent publication metadata remains locked", () => {
 // Cohort readiness: stored drafts are replaced from current validated marks.
 function replaceable(input: ReadinessInput, code?: string) {
   const result = assessReplaceableReadiness(input);
-  assert.equal(result.draftOperation, null);
   if (code) {
     assert.equal(result.status, "BLOCKED", code);
     assert.ok(result.issues.some((issue) => issue.code === code), code);
@@ -261,11 +260,7 @@ function replaceable(input: ReadinessInput, code?: string) {
 
 test("replaceable readiness matches module readiness when no results exist", () => {
   for (const input of [offering(), { ...offering(), marks: [] }, { ...offering(), enrolments: [], marks: [] }]) {
-    const { draftOperation, ...module } = assessReadiness(input);
-    const { draftOperation: none, ...cohort } = replaceable(input);
-    assert.deepEqual(cohort, module);
-    assert.equal(none, null);
-    assert.equal(draftOperation, module.status === "READY" ? "generate" : null);
+    assert.deepEqual(replaceable(input), assessReadiness(input));
   }
 });
 

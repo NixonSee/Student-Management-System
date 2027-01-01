@@ -2,17 +2,17 @@ import PortalIcon from "@/components/shared/PortalIcon";
 import ui from "@/components/shared/portal-theme.module.css";
 import type { OfferingDetail } from "@/lib/results/server/service";
 import type { ModuleReview } from "@/lib/results/review";
-import ResultActions from "./ResultActions";
 import styles from "./results.module.css";
 
 const assessmentStates = {
   DRAFT: ["Draft", ui.draft], SUBMITTED: ["Submitted", ui.submitted], RELEASED: ["Released", ui.released],
 };
 
+// Module reviews are read-only. Results are published for a whole semester from the Semester Review.
 const workflow = {
-  BLOCKED: "Calculation is unavailable. Review the blocking issues in the checklist.",
-  READY: "All calculation requirements are satisfied. This module is ready for draft calculation.",
-  DRAFT: "Draft results are available for administrator review and remain hidden from students.",
+  BLOCKED: "Publication is unavailable. Review the blocking issues in the checklist.",
+  READY: "This module group meets every requirement. It is published with its semester results from the Semester Review.",
+  DRAFT: "This module group meets every requirement. It is published with its semester results from the Semester Review.",
   PUBLISHED: "Final results have been published and are read-only.",
 };
 
@@ -21,7 +21,7 @@ const publicationDate = new Intl.DateTimeFormat("en-MY", {
 });
 
 export default function Readiness({ detail, review }: { detail: OfferingDetail; review: ModuleReview }) {
-  const { summary, version, publication, publicationIssue } = detail;
+  const { summary, publication } = detail;
   const { columns, checklist, remaining } = review;
   const percent = (value: string | null) => value === null ? "Unavailable" : value + "%";
   return (
@@ -55,12 +55,11 @@ export default function Readiness({ detail, review }: { detail: OfferingDetail; 
         </div> : <p className={styles.empty}>No assessments have been defined.</p>}
         <div className={styles.workflow} data-status={summary.status}>
           <PortalIcon name={summary.locked ? "lock" : summary.status === "READY" ? "check" : "clock"} size={18}/>
-          <div><p>{summary.status === "BLOCKED" && summary.draftOperation === "recalculate"
-            ? "The released marks and roster are complete. Recalculate to correct the existing drafts."
-            : workflow[summary.status]}</p>
+          <div><p>{workflow[summary.status]}</p>
             {summary.locked && summary.status !== "PUBLISHED" &&
               <strong>Published results are locked. No results can be changed.</strong>}
-            {summary.status === "DRAFT" && publicationIssue && <p className={styles.problem}>{publicationIssue}</p>}
+            {!summary.locked && summary.draftCount > 0 && <p className={styles.note}>
+              Stored draft results will be replaced by the current calculation when the semester results are published.</p>}
             {publication && <dl className={styles.publicationFacts}>
               <div><dt>Published results</dt><dd>{publication.count}</dd></div>
               <div><dt>Published by</dt><dd>{publication.publisher ?? "Unavailable"}</dd></div>
@@ -68,9 +67,6 @@ export default function Readiness({ detail, review }: { detail: OfferingDetail; 
                 ? <time dateTime={publication.publishedAt}>{publicationDate.format(new Date(publication.publishedAt))} MYT</time>
                 : "Unavailable"}</dd></div>
             </dl>}
-            <ResultActions key={summary.id} id={summary.id} name={summary.name} code={summary.code}
-              semester={summary.semester} groupNumber={summary.groupNumber} enrolmentCount={summary.enrolmentCount}
-              draftOperation={summary.draftOperation} version={version} statistics={publicationIssue ? null : review.statistics}/>
           </div>
         </div>
       </section>
@@ -80,7 +76,7 @@ export default function Readiness({ detail, review }: { detail: OfferingDetail; 
           {checklist.map(({ label, state, messages }) => (
             <li key={label}>
               <div><span>{label}</span><strong data-state={state}>{state}</strong></div>
-              {state === "Not applicable" && <p className={styles.note}>No draft results have been generated yet.</p>}
+              {state === "Not applicable" && <p className={styles.note}>No result records exist yet.</p>}
               {messages.map((message) => <p className={styles.problem} key={message}>{message}</p>)}
             </li>
           ))}

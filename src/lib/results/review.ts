@@ -30,37 +30,23 @@ export function finalStatistics(rows: readonly FinalRow[]) {
   };
 }
 
-// Stored draft or published results, used by the existing publication step.
+// Stored published results only. Drafts are never shown; previews come from current marks.
 export function resultStatistics({ summary, enrolments }: Pick<OfferingDetail, "summary" | "enrolments">) {
   const total = enrolments.length;
-  if (!total || summary.enrolmentCount !== total || summary.issues.length
-    || (summary.status !== "PUBLISHED" && summary.status !== "DRAFT")) return null;
-  if (enrolments.some((student) => student.resultStatus !== summary.status)) return null;
+  if (!total || summary.enrolmentCount !== total || summary.issues.length || summary.status !== "PUBLISHED") return null;
+  if (enrolments.some((student) => student.resultStatus !== "PUBLISHED")) return null;
   return finalStatistics(enrolments);
-}
-
-// Preview availability is separate from whether the stored drafts can be published.
-function modulePublication({ summary, publicationIssue }: Pick<OfferingDetail, "summary" | "publicationIssue">) {
-  if (summary.status === "READY") {
-    return { ready: false, message: "No draft results are stored. Generate draft results before publishing this module." };
-  }
-  if (summary.status === "DRAFT" && !publicationIssue) {
-    return { ready: true, message: "The stored draft results match this preview and can be published." };
-  }
-  return { ready: false, message: "The stored draft results cannot be published. "
-    + (publicationIssue ?? summary.issues[0]?.message ?? "Review the validation checklist.") };
 }
 
 function displayResults(detail: OfferingDetail) {
   const { preview } = detail;
   if (preview.state === "AVAILABLE") {
-    return { source: "PREVIEW" as const, statistics: finalStatistics(preview.rows), reasons: [] as string[],
-      publication: modulePublication(detail) };
+    return { source: "PREVIEW" as const, statistics: finalStatistics(preview.rows), reasons: [] as string[] };
   }
   if (preview.state === "UNAVAILABLE") {
-    return { source: "PREVIEW" as const, statistics: null, reasons: preview.reasons, publication: null };
+    return { source: "PREVIEW" as const, statistics: null, reasons: preview.reasons };
   }
-  return { source: "PUBLISHED" as const, statistics: resultStatistics(detail), reasons: [] as string[], publication: null };
+  return { source: "PUBLISHED" as const, statistics: resultStatistics(detail), reasons: [] as string[] };
 }
 
 export function readinessChecklist(summary: OfferingSummary) {
@@ -86,7 +72,6 @@ export function readinessChecklist(summary: OfferingSummary) {
     draftCount + publishedCount
       ? check("Result records consistent", ["MIXED_RESULTS", "RESULT_ROSTER", "RESULT_REGISTRATION", "INVALID_RESULT"])
       : { label: "Result records consistent", state: "Not applicable", messages: [] },
-    ...(draftCount ? [check("Draft inputs unchanged", ["STALE_DRAFT"], allReleased && !summary.missingMarkCount)] : []),
   ];
 }
 
@@ -130,12 +115,7 @@ export function prepareReview(detail: OfferingDetail) {
   });
   const allocated = parseDecimal(summary.totalWeight);
   const remaining = allocated?.lte(100) ? new Prisma.Decimal(100).minus(allocated).toString() : null;
-  return {
-    columns, students, remaining, checklist: readinessChecklist(summary),
-    // Stored results for the existing module publication step.
-    statistics: resultStatistics(detail),
-    display: displayResults(detail),
-  };
+  return { columns, students, remaining, checklist: readinessChecklist(summary), display: displayResults(detail) };
 }
 
 export type ModuleReview = ReturnType<typeof prepareReview>;

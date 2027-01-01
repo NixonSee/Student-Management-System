@@ -1,81 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Prisma } from "../../src/generated/prisma/client";
 import { cohortKey, groupCohorts } from "../../src/lib/results/cohort";
 import {
   boardParam, cohortBoard, cohortDetail, cohortHref, cohortState, cohortsHref, effectiveSummary, moduleReviewHref,
   parseBoard, readCohortFilters, readCohortKey, readReviewNav, requirements, reviewBackHref, semesterOptions, semesterScope,
-  type CohortSource, type Lecturer,
+  type CohortSource,
 } from "../../src/lib/results/cohort-dashboard";
-import { gradePercentage } from "../../src/lib/results/grading";
-import { previewOffering, previewView, type OfferingPreview } from "../../src/lib/results/preview";
-import type { ReadinessInput } from "../../src/lib/results/readiness";
-
-const source = new Date("2026-11-10T01:00:00Z");
-const calculatedAt = new Date("2026-11-11T01:00:00Z");
-const publishedAt = new Date("2026-11-12T01:00:00Z");
-const SE = "Software Engineering";
-const DS = "Data Science";
-const LEE: Lecturer = { id: "L1", name: "Dr Lee" };
-
-type State = "READY" | "BLOCKED" | "PUBLISHED" | "INCONSISTENT";
-// Student id, programme, intake and the single assessment score (out of 100, worth 100%).
-type Member = [studentId: string, programme: string, intake: string, score?: number];
-type Options = { semester?: string; lecturers?: Lecturer[]; adjust?: (input: ReadinessInput) => void };
-
-function group(id: string, code: string, groupNumber: number, members: Member[], state: State = "READY",
-  { semester = "2026-S1", lecturers = [LEE], adjust }: Options = {}): CohortSource {
-  const enrolments = members.map(([studentId]) => ({
-    id: `${id}/${studentId}`, courseId: id, studentId, registeredAt: source, student: { status: "ACTIVE" as const },
-  }));
-  const input: ReadinessInput = {
-    id, code, name: code + " Module", semester, groupNumber, enrolments,
-    assessments: [{ id: id + "/exam", courseId: id, maxMark: 100, weight: 100, status: "RELEASED",
-      updatedAt: source, releasedAt: source }],
-    marks: state === "BLOCKED" ? [] : enrolments.map((entry, index) => ({
-      assessmentId: id + "/exam", enrolmentId: entry.id, score: members[index][3] ?? 50, updatedAt: source,
-    })),
-    results: [],
-  };
-  if (state === "PUBLISHED" || state === "INCONSISTENT") {
-    input.results = enrolments.map((entry, index) => {
-      const score = members[index][3] ?? 50;
-      const band = gradePercentage(score);
-      assert.ok(band.ok);
-      return { enrolmentId: entry.id, status: "PUBLISHED" as const, finalPercentage: score, grade: band.value.grade,
-        outcome: band.value.outcome, calculatedAt, publishedAt,
-        publishedById: state === "INCONSISTENT" && index === 0 ? null : "admin" };
-    });
-  }
-  adjust?.(input);
-  const preview = previewOffering(input);
-  return {
-    offering: {
-      id, code, name: code + " Module", semester, groupNumber, summary: effectiveSummary(preview),
-      students: members.map(([studentId, programme, intake]) => ({ studentId, programme, intake })),
-    },
-    lecturers,
-    enrolments: members.map(([studentId, programme, intake]) => ({
-      id: `${id}/${studentId}`, studentId, studentNumber: studentId.toUpperCase(), name: "Student " + studentId, programme, intake,
-    })),
-    results: input.results.map(({ enrolmentId, finalPercentage, grade, outcome }) => ({
-      enrolmentId, status: "PUBLISHED" as const, grade, outcome,
-      finalPercentage: new Prisma.Decimal(finalPercentage as number).toFixed(2),
-    })),
-    preview: previewView(preview),
-  };
-}
-
-function members(prefix: string, count: number, programme = SE, intake = "2026-01", score?: number): Member[] {
-  return Array.from({ length: count }, (_, index): Member => [`${prefix}${index + 1}`, programme, intake, score]);
-}
-
-// Two assessments: one released (with marks), one still submitted.
-const halfReleased = (input: ReadinessInput) => {
-  input.assessments[0].weight = 20;
-  input.assessments.push({ id: input.id + "/project", courseId: input.id, maxMark: 100, weight: 50, status: "SUBMITTED",
-    updatedAt: source, releasedAt: null });
-};
+import type { OfferingPreview } from "../../src/lib/results/preview";
+import { DS, group, halfReleased, LEE, members, SE, type Member } from "./cohort-fixture";
 
 const semesters = ["2026-S2", "2026-S1"];
 const filters = (params: Record<string, string> = {}) => readCohortFilters({ semester: "all", size: "50", ...params }, semesters);

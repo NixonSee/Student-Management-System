@@ -3,7 +3,6 @@ import { gradePercentage } from "./grading";
 import { parseDecimal, type DecimalInput } from "./validation";
 
 export type OfferingStatus = "BLOCKED" | "READY" | "DRAFT" | "PUBLISHED";
-export type DraftOperation = "generate" | "recalculate";
 
 export type ReadinessInput = {
   id: string;
@@ -216,14 +215,8 @@ function evaluateReadiness(input: ReadinessInput, replaceableDrafts: boolean) {
   const { publishedCount, draftCount } = checkResults(input, latestSource, issues, replaceableDrafts);
   const status: OfferingStatus = issues.length ? "BLOCKED" : publishedCount ? "PUBLISHED"
     : draftCount && !replaceableDrafts ? "DRAFT" : "READY";
-  // A blocked preview may have outdated calculated fields. Only those fields
-  // can be repaired, never the roster, source marks or publication details.
-  const recoverable = draftCount > 0 && issues.every(({ code }) => code === "STALE_DRAFT" || code === "INVALID_RESULT")
-    && input.results.every((row) => row.status === "DRAFT" && row.publishedAt === null && row.publishedById === null);
-  const draftOperation: DraftOperation | null = replaceableDrafts ? null
-    : status === "READY" ? "generate" : recoverable ? "recalculate" : null;
   return {
-    id, code, name, semester, groupNumber, status, issues, warnings, draftOperation, latestSource,
+    id, code, name, semester, groupNumber, status, issues, warnings, latestSource,
     enrolmentCount: enrolments.length, assessmentCount: assessments.length, releasedCount,
     totalWeight: invalidWeight ? null : totalWeight.toString(),
     releasedWeight: invalidReleasedWeight ? null : releasedWeight.toString(),

@@ -1,14 +1,15 @@
 // Internal service. Only the server entry point supplies a verified session user ID.
 import { createHash } from "node:crypto";
 import { Prisma, type PrismaClient } from "../../../generated/prisma/client";
-import { assessReadiness, summarizeOfferings, type ReadinessInput } from "../readiness";
-import { publicationIssue } from "../publication";
+import { assessReadiness, assessReplaceableReadiness, summarizeOfferings, type ReadinessInput } from "../readiness";
 import { previewOffering, previewView } from "../preview";
 import {
   cohortBoard, cohortDetail, effectiveSummary, readCohortFilters, readCohortKey, readReviewNav, semesterOptions, semesterScope,
   type CohortSource,
 } from "../cohort-dashboard";
-import { dashboardPage, filterCatalog, type Lecturer, type SearchParams } from "../dashboard";
+import type { CohortKey } from "../cohort";
+import { type Lecturer, type SearchParams } from "../dashboard";
+import { planSemesterPublication, semesterFingerprint } from "../semester-publication";
 
 export class ReadinessServiceError extends Error {
   constructor(public readonly code: "FORBIDDEN" | "NOT_FOUND" | "UNAVAILABLE" | "CONFLICT" | "INVALID", message: string) {
@@ -18,7 +19,7 @@ export class ReadinessServiceError extends Error {
 }
 
 type Tx = Prisma.TransactionClient;
-type MarkRow = ReadinessInput["marks"][number] & { assessmentCourse: string; enrolmentCourse: string };
+type MarkRow = ReadinessInput["marks"][number] & { id: string; assessmentCourse: string; enrolmentCourse: string };
 
 export async function requireActiveAdmin(tx: Tx, userId: string, lock = false) {
   const forbidden = new ReadinessServiceError("FORBIDDEN", "An active administrator account is required.");
@@ -88,7 +89,7 @@ async function loadOfferings(tx: Tx, scope?: string | string[]) {
     where: ids ? { enrolment: courseFilter } : {},
     orderBy: detail ? { enrolmentId: "asc" } : undefined,
     select: {
-      id: detail, updatedAt: detail,
+      id: true, updatedAt: true,
       enrolmentId: true, status: true, finalPercentage: true, grade: true, outcome: true,
       calculatedAt: true, publishedAt: true, publishedById: true,
     },
@@ -135,22 +136,38 @@ export function validateCourseId(courseId: string) {
 export async function loadOffering(tx: Tx, courseId: string) {
   const [row] = await loadOfferings(tx, courseId);
   if (!row) throw new ReadinessServiceError("NOT_FOUND", "Module offering is unavailable.");
-  // A temporary comparison with the open review, never stored or used for
-  // authorization. All four lists have stable ordering, including raw marks.
-  const version = createHash("sha256")
-    .update(JSON.stringify([row.course, row.assessments, row.marks, row.results]))
-    .digest("hex");
-  return { ...row, version };
+  return row;
+}
+
+const iso = (value: Date | null) => value?.toISOString() ?? null;
+
+// Canonical raw records of one module group. Any change to the roster, a student's
+// programme or intake, an assessment, a released mark or a result changes it.
+function fingerprint({ course, assessments, marks, results }: Awaited<ReturnType<typeof loadOfferings>>[number]) {
+  return JSON.stringify({
+    course: [course.id, course.code, course.name, course.semester, course.groupNumber],
+    enrolments: course.enrolments.map(({ id, studentId, registeredAt, student }) =>
+      [id, studentId, iso(registeredAt), student.programme, student.intake, student.status]),
+    assessments: assessments.map(({ id, maxMark, weight, status, updatedAt, releasedAt }) =>
+      [id, maxMark.toString(), weight.toString(), status, iso(updatedAt), iso(releasedAt)]),
+    marks: [...marks].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).map(({ id, assessmentId, enrolmentId, score, updatedAt,
+      assessmentCourse, enrolmentCourse }) => [id, assessmentId, enrolmentId, score?.toString() ?? null, iso(updatedAt),
+      assessmentCourse, enrolmentCourse]),
+    results: results.map(({ id, enrolmentId, status, finalPercentage, grade, outcome, calculatedAt, publishedAt, publishedById, updatedAt }) =>
+      [id, enrolmentId, status, finalPercentage?.toString() ?? null, grade, outcome, iso(calculatedAt), iso(publishedAt),
+        publishedById, iso(updatedAt)]),
+  });
 }
 
 // Every module group in the semester scope, with its cohort readiness and preview.
 // Nothing is written; previews are calculated in this read-only snapshot.
-async function loadCohortSources(tx: Tx, courses: { id: string; semester: string }[], semester: string) {
+export async function loadCohortSources(tx: Tx, courses: { id: string; semester: string }[], semester: string) {
   const ids = semesterScope(courses, semester);
   const assignments = await teachingAssignments(tx);
   const sources: CohortSource[] = [];
   for (let start = 0; start < ids.length; start += 100) {
-    for (const { course, assessments, marks, results } of await loadOfferings(tx, ids.slice(start, start + 100))) {
+    for (const row of await loadOfferings(tx, ids.slice(start, start + 100))) {
+      const { course, assessments, marks, results } = row;
       const preview = previewOffering({ ...course, assessments, marks, results });
       const people = (s: { programme: string; intake: string }) => ({ programme: s.programme, intake: s.intake });
       sources.push({
@@ -164,14 +181,21 @@ async function loadCohortSources(tx: Tx, courses: { id: string; semester: string
           id, studentId, studentNumber: student.studentId, ...people(student),
           name: [student.firstName, student.lastName].join(" ").trim(),
         })),
-        results: results.map(({ enrolmentId, status, finalPercentage, grade, outcome }) => ({
-          enrolmentId, status, finalPercentage: finalPercentage?.toFixed(2) ?? null, grade, outcome,
+        results: results.map(({ id, enrolmentId, status, updatedAt, finalPercentage, grade, outcome }) => ({
+          id, enrolmentId, status, updatedAt: updatedAt.toISOString(), finalPercentage: finalPercentage?.toFixed(2) ?? null, grade, outcome,
         })),
         preview: previewView(preview),
+        fingerprint: fingerprint(row),
       });
     }
   }
   return sources;
+}
+
+// The review version: a temporary comparison, never stored or used for authorisation.
+export function cohortVersion(sources: readonly CohortSource[], key: CohortKey) {
+  const material = semesterFingerprint(sources, key);
+  return material === null ? null : createHash("sha256").update(material).digest("hex");
 }
 
 async function publicationDetails(tx: Tx, results: ReadinessInput["results"]) {
@@ -214,35 +238,16 @@ export function createReadinessService(db: PrismaClient) {
     });
   }
 
-  function getDashboardPage(userId: string, params: SearchParams) {
-    return read(userId, async (tx) => {
-      const courses = await tx.courses.findMany({
-        select: { id: true, code: true, name: true, semester: true, groupNumber: true },
-      });
-      const assignments = await teachingAssignments(tx);
-      const catalog = filterCatalog(courses.map((course) => ({
-        ...course, lecturers: assignments.get(course.id) ?? [],
-      })), params);
-      const ids = catalog.matched.map((item) => item.id);
-      const summaries = [];
-      for (let start = 0; start < ids.length; start += 100) {
-        const batch = await loadOfferings(tx, ids.slice(start, start + 100));
-        summaries.push(...batch.map((row) => row.summary));
-      }
-      return dashboardPage(catalog, summaries);
-    });
-  }
-
   function getOffering(userId: string, courseId: string) {
     return read(userId, async (tx) => {
       validateCourseId(courseId);
       const source = await loadOffering(tx, courseId);
-      const { course, assessments, marks, summary, resultByEnrolment, version } = source;
+      const { course, assessments, marks, resultByEnrolment } = source;
       const lecturers = (await teachingAssignments(tx, courseId)).get(courseId) ?? [];
       return {
-        summary, version,
+        // Read-only review: stored drafts are replaced at semester publication, so they never block.
+        summary: assessReplaceableReadiness({ ...course, assessments, marks, results: source.results }),
         publication: await publicationDetails(tx, source.results),
-        publicationIssue: publicationIssue(source, new Date()),
         // Calculated in this read-only snapshot for administrators only. Never stored.
         preview: previewView(previewOffering({ ...course, assessments, marks, results: source.results })),
         lecturers: lecturers.map((person) => person.name),
@@ -281,13 +286,18 @@ export function createReadinessService(db: PrismaClient) {
       const key = readCohortKey(params);
       if (!key) throw new ReadinessServiceError("NOT_FOUND", "Semester results are unavailable.");
       const courses = await tx.courses.findMany({ select: { id: true, semester: true } });
-      const detail = cohortDetail(await loadCohortSources(tx, courses, key.semester), key, readReviewNav(params));
+      const sources = await loadCohortSources(tx, courses, key.semester);
+      const detail = cohortDetail(sources, key, readReviewNav(params));
       if (!detail) throw new ReadinessServiceError("NOT_FOUND", "Semester results are unavailable.");
-      return detail;
+      const plan = planSemesterPublication(sources, key);
+      return {
+        ...detail, version: cohortVersion(sources, key)!,
+        publication: plan.ok ? { ok: true as const, summary: plan.summary } : { ok: false as const, reason: plan.reason },
+      };
     });
   }
 
-  return { getDashboard, getDashboardPage, getOffering, getCohortBoard, getCohortSemester };
+  return { getDashboard, getOffering, getCohortBoard, getCohortSemester };
 }
 
 export type OfferingDetail = Awaited<ReturnType<ReturnType<typeof createReadinessService>["getOffering"]>>;
