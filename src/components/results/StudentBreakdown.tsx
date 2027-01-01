@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { normalizeSearch, pageRange, statusLabels } from "@/lib/results/dashboard";
+import { normalizeSearch, pageRange } from "@/lib/results/dashboard";
 import type { ModuleReview } from "@/lib/results/review";
 import ui from "@/components/shared/portal-theme.module.css";
 import styles from "./results.module.css";
@@ -39,7 +39,7 @@ export default function StudentBreakdown({ students, columns }: Props) {
                   <td key={index} className={score === "Unreleased" ? ui.muted :
                     score === "Invalid" || score === "Missing" ? styles.problem : undefined}>{score}</td>)}
                 <td>{student.finalPercentage !== null ? student.finalPercentage + "%" : "Unavailable"}
-                  {student.resultStatus && <small>{statusLabels[student.resultStatus]}</small>}</td>
+                  {student.resultLabel && <small>{student.resultLabel}</small>}</td>
                 <td>{student.grade ?? "—"}{student.gradeDetails && <small>{student.gradeDetails}</small>}</td>
                 <td>{student.outcome
                   ? <span className={`${ui.badge} ${student.outcome === "PASS" ? ui.released : styles.blocked}`}>{student.outcome}</span>

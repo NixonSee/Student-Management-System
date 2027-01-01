@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { Prisma, type PrismaClient } from "../../../generated/prisma/client";
 import { assessReadiness, summarizeOfferings, type ReadinessInput } from "../readiness";
 import { publicationIssue } from "../publication";
+import { previewOffering, previewView } from "../preview";
 import { dashboardPage, filterCatalog, type Lecturer, type SearchParams } from "../dashboard";
 
 export class ReadinessServiceError extends Error {
@@ -206,6 +207,8 @@ export function createReadinessService(db: PrismaClient) {
         summary, version,
         publication: await publicationDetails(tx, source.results),
         publicationIssue: publicationIssue(source, new Date()),
+        // Calculated in this read-only snapshot for administrators only. Never stored.
+        preview: previewView(previewOffering({ ...course, assessments, marks, results: source.results })),
         lecturers: lecturers.map((person) => person.name),
         enrolments: course.enrolments.map(({ id, student }) => {
           const result = resultByEnrolment.get(id);

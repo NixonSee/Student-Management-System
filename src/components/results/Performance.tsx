@@ -3,15 +3,24 @@ import ui from "@/components/shared/portal-theme.module.css";
 import type { ModuleReview } from "@/lib/results/review";
 import styles from "./results.module.css";
 
-export default function Performance({ statistics }: Pick<ModuleReview, "statistics">) {
+export default function Performance({ display }: Pick<ModuleReview, "display">) {
+  const { statistics, source, reasons, publication } = display;
   if (!statistics) return (
-    <p className={`${ui.panel} ${styles.unavailable}`}>
-      Result statistics are available once the module has a complete, valid set of draft or published results.
-    </p>
+    <div className={`${ui.panel} ${styles.unavailable}`}>
+      <p>{source === "PREVIEW"
+        ? "A result preview is available once every released mark is complete and valid."
+        : "Result statistics are available once the module has a complete, valid set of published results."}</p>
+      {reasons.map((reason) => <p className={styles.problem} key={reason}>{reason}</p>)}
+    </div>
   );
   const { average, passes, failures, passRate, distribution } = statistics;
   const peak = Math.max(...distribution.map((item) => item.count), 1);
   return (
+    <>
+    {source === "PREVIEW" && <div className={`${ui.panel} ${styles.unavailable}`}>
+      <p>Result preview, calculated from the current released marks. Students cannot see it until the results are published.</p>
+      {publication && <p className={publication.ready ? styles.note : styles.problem}>{publication.message}</p>}
+    </div>}
     <section className={styles.performance} aria-label="Academic performance">
       <div className={styles.metrics}>
         <PortalMetric compact label="Average final mark" value={average + "%"} icon="chart" tone="blue"/>
@@ -32,5 +41,6 @@ export default function Performance({ statistics }: Pick<ModuleReview, "statisti
         </ol>
       </div>
     </section>
+    </>
   );
 }
