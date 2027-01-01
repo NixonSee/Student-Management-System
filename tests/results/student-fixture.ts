@@ -9,11 +9,11 @@ const calculatedAt = new Date("2024-02-02");
 const publishedAt = new Date("2024-02-03T18:00:00Z");
 const decimal = (n: number) => new Prisma.Decimal(n);
 
-function offering(id: string, semester: string, name: string, credits: number | null = null, studentId = "profile-A") {
+export function offering(id: string, semester: string, name: string, credits: number | null = null, studentId = "profile-A") {
   return { id, studentId, registeredAt, course: { semester, name, code: "MOD-" + id, credits } };
 }
 
-function result(enrolmentId: string, percent: number, grade: string, outcome = "PASS", status = "PUBLISHED") {
+export function result(enrolmentId: string, percent: number, grade: string, outcome = "PASS", status = "PUBLISHED") {
   return { enrolmentId, finalPercentage: decimal(percent), grade, outcome, status, calculatedAt, publishedAt,
     publishedById: "private-publisher", remarks: "private-remark" };
 }
@@ -52,9 +52,9 @@ export function fixture() {
     async $executeRaw(sql: TemplateStringsArray) { assert.equal(sql[0], "SET TRANSACTION READ ONLY"); },
     student: {
       async findUnique({ where }: Prisma.StudentFindUniqueArgs) {
-        assert.equal(where.status, "ACTIVE");
+        assert.deepEqual(where.status, { in: ["ACTIVE", "GRADUATED"] });
         assert.deepEqual(where.user, { role: "STUDENT", status: "ACTIVE" });
-        return profiles.find(p => p.userId === where.userId && p.status === where.status
+        return profiles.find(p => p.userId === where.userId && ["ACTIVE", "GRADUATED"].includes(p.status)
           && p.user.role === "STUDENT" && p.user.status === "ACTIVE") ?? null;
       },
     },

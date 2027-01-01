@@ -4,7 +4,8 @@ import { downloadTranscript } from "@/lib/results/server/transcript";
 
 export const runtime = "nodejs";
 
-export async function GET() {
+// The year is re-validated server-side with ownership and eligibility on every request.
+export async function GET(request: Request) {
   const user = await requireRole("STUDENT");
-  return downloadTranscript(getPrisma(), user);
+  return downloadTranscript(getPrisma(), user, new URL(request.url).searchParams.get("year"));
 }

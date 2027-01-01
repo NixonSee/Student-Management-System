@@ -1,8 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Prisma } from "../../src/generated/prisma/client";
-import { eligibleSemesters, readStudentRecord, studentDashboard } from "../../src/lib/results/server/student";
-import { actor, fixture, other } from "./student-fixture";
+import { OTHER_SEMESTERS, readStudentRecord, studentResults, transcriptSemesters, yearSemesters }
+  from "../../src/lib/results/server/student";
+import { actor, fixture, offering, other, result } from "./student-fixture";
 
 async function page(data = fixture()) {
   const record = await readStudentRecord(data.db, actor, "page");
@@ -30,26 +31,26 @@ test("each session sees only its enrolments and a published zero is a genuine fa
   const { db } = fixture();
   const record = await readStudentRecord(db, other, "page");
   assert.ok(record);
-  const dashboard = studentDashboard(record);
+  const dashboard = studentResults(record);
   assert.deepEqual(dashboard.counts, { enrolled: 1, published: 1, passed: 0, failed: 1, pending: 0 });
-  const result = dashboard.groups[0].modules[0].result;
-  assert.equal(result?.percentage, "0.00");
-  assert.equal(result?.gradePoint, 0);
-  assert.equal(dashboard.canDownload, true);
+  const final = dashboard.groups[0].modules[0].result;
+  assert.equal(final?.percentage, "0.00");
+  assert.equal(final?.gradePoint, 0);
+  assert.equal(dashboard.transcript.canDownload, true);
   assert.doesNotMatch(JSON.stringify(record), /S001|Web Development|Assignment/);
 });
 
-test("reject anonymous, invalid roles, unlinked, disabled and inactive students", async () => {
+test("reject anonymous, invalid roles, unlinked, disabled, suspended and inactive students", async () => {
   const f = fixture();
   for (const user of [null, { ...actor, id: "" }, { ...actor, id: "unknown" },
     { ...actor, role: "LECTURER" as const }, { ...actor, role: "ADMIN" as const }]) {
     assert.equal(await readStudentRecord(f.db, user, "page"), null);
   }
-  for (const status of ["SUSPENDED", "INACTIVE", "GRADUATED"]) {
+  for (const status of ["SUSPENDED", "INACTIVE"]) {
     f.profiles[0].status = status;
     assert.equal(await readStudentRecord(f.db, actor, "page"), null);
   }
-  f.profiles[0].status = "ACTIVE";
+  f.profiles[0].status = "GRADUATED";
   f.profiles[0].user.status = "DISABLED";
   assert.equal(await readStudentRecord(f.db, actor, "page"), null);
   f.profiles[0].user = { role: "ADMIN", status: "ACTIVE" };
@@ -57,38 +58,92 @@ test("reject anonymous, invalid roles, unlinked, disabled and inactive students"
   assert.deepEqual(f.detailReads, []);
 });
 
-test("semester options and personal totals use the full roster and published grades only", async () => {
-  const record = await page();
-  const all = studentDashboard(record, "all");
-  assert.deepEqual(all.options, ["2024-S2", "2024-S1"]);
-  assert.deepEqual(all.groups.map(g => g.semester), all.options);
-  assert.deepEqual(all.counts, { enrolled: 8, published: 4, passed: 3, failed: 1, pending: 4 });
-  assert.deepEqual(all.distribution.filter(d => d.count), [
+test("graduated students with enabled accounts keep their own published results", async () => {
+  const f = fixture();
+  f.profiles[0].status = "GRADUATED";
+  const record = await page(f);
+  const results = studentResults(record);
+  assert.deepEqual(results.counts, { enrolled: 8, published: 4, passed: 3, failed: 1, pending: 4 });
+  assert.deepEqual(results.transcript.included, ["2024-S1"]);
+  assert.doesNotMatch(JSON.stringify(record), /S002|Other private/);
+});
+
+test("academic years default to the latest mapped year and group Semester 1 before Semester 2", async () => {
+  const f = fixture();
+  f.roster.push(offering("10", "2025-S1", "Machine Learning", 4), offering("11", " 2023-S2 ", "Statistics"));
+  f.rows.push(result("10", 78, "A"));
+  const record = await page(f);
+  const latest = studentResults(record);
+  assert.deepEqual(latest.options, ["2025", "2024", "2023"]);
+  assert.equal(latest.hasOther, false);
+  assert.equal(latest.selected, "2025");
+  assert.deepEqual(latest.groups.map(g => [g.title, g.semester]), [["Semester 1", "2025-S1"]]);
+  assert.deepEqual(latest.counts, { enrolled: 1, published: 1, passed: 1, failed: 0, pending: 0 });
+  assert.deepEqual(latest.transcript, { year: 2025, included: ["2025-S1"], excluded: [], canDownload: true });
+
+  const year = studentResults(record, "2024");
+  assert.deepEqual(year.groups.map(g => [g.title, g.semester]), [["Semester 1", "2024-S1"], ["Semester 2", "2024-S2"]]);
+  assert.deepEqual(year.counts, { enrolled: 8, published: 4, passed: 3, failed: 1, pending: 4 });
+  assert.deepEqual(year.distribution.filter(d => d.count), [
     { grade: "A", count: 2 }, { grade: "B+", count: 1 }, { grade: "D", count: 1 },
   ]);
-  assert.deepEqual(studentDashboard(record, "2024-S1").counts,
-    { enrolled: 2, published: 2, passed: 1, failed: 1, pending: 0 });
-  for (const filter of [undefined, "2024-S2", "invalid", ["all", "2024-S1"]]) {
-    const latest = studentDashboard(record, filter);
-    assert.equal(latest.selected, "2024-S2");
-    assert.deepEqual(latest.counts, { enrolled: 6, published: 2, passed: 2, failed: 0, pending: 4 });
-    assert.equal(latest.canDownload, true);
+  // Historical partial publication stays visible; only the complete semester qualifies.
+  assert.deepEqual(year.transcript, { year: 2024, included: ["2024-S1"], excluded: ["2024-S2"], canDownload: true });
+  assert.deepEqual(year.groups[1].modules.map(m => m.result?.grade ?? null), ["A", "B+", null, null, null, null]);
+
+  const pending = studentResults(record, "2023");
+  assert.deepEqual(pending.groups.map(g => g.semester), ["2023-S2"]);
+  assert.deepEqual(pending.transcript, { year: 2023, included: [], excluded: ["2023-S2"], canDownload: false });
+});
+
+test("manipulated or unknown year parameters fall back to the latest year and never guess", async () => {
+  const record = await page();
+  for (const requested of [undefined, "", "2024", " 2024 ", "2023", "2099", "24", "2024-S1", "all", "other",
+    "-2024", "2024.0", "１２３４", ["2023", "2024"], "<script>"]) {
+    const results = studentResults(record, requested);
+    assert.equal(results.selected, "2024");
+    assert.equal(results.year, 2024);
+    assert.deepEqual(results.options, ["2024"]);
   }
+  assert.deepEqual(yearSemesters(record, 2023), []);
+  assert.deepEqual(transcriptSemesters(record, 2099), []);
+});
+
+test("unmapped semester labels stay visible under other semesters without an academic year", async () => {
+  const f = fixture();
+  f.roster.push(offering("10", "Summer 2024", "Field Study"), offering("11", "2024-S3", "Studio"));
+  f.rows.push(result("10", 65, "B"), result("11", 70, "B+"));
+  const record = await page(f);
+  const results = studentResults(record);
+  assert.equal(results.selected, "2024");
+  assert.equal(results.hasOther, true);
+  assert.deepEqual(results.groups.map(g => g.semester), ["2024-S1", "2024-S2"]);
+  assert.deepEqual(results.transcript.included, ["2024-S1"]);
+  const other = studentResults(record, OTHER_SEMESTERS);
+  assert.equal(other.year, null);
+  assert.deepEqual(other.groups.map(g => [g.title, g.semester]), [["2024-S3", "2024-S3"], ["Summer 2024", "Summer 2024"]]);
+  assert.deepEqual(other.transcript, { year: null, included: [], excluded: ["2024-S3", "Summer 2024"], canDownload: false });
+
+  f.roster.splice(0, 8);
+  const onlyOther = studentResults(await page(f));
+  assert.deepEqual([onlyOther.options, onlyOther.selected], [[], OTHER_SEMESTERS]);
+  assert.equal(onlyOther.transcript.canDownload, false);
 });
 
 test("no enrolments, missing results and drafts never qualify as complete or count as failures", async () => {
   const f = fixture();
   f.rows.splice(0, 4);
-  const pending = studentDashboard(await page(f), "all");
+  const pending = studentResults(await page(f), "2024");
   assert.deepEqual(pending.counts, { enrolled: 8, published: 0, passed: 0, failed: 0, pending: 8 });
   assert.ok(pending.distribution.every(item => item.count === 0));
-  assert.equal(pending.canDownload, false);
+  assert.equal(pending.transcript.canDownload, false);
   f.roster.length = 0;
   const empty = await page(f);
-  assert.equal(studentDashboard(empty).counts.enrolled, 0);
-  assert.deepEqual(eligibleSemesters(empty), []);
-  empty.semesters.push({ semester: "Empty", modules: [] });
-  assert.deepEqual(eligibleSemesters(empty), []);
+  const none = studentResults(empty);
+  assert.deepEqual([none.options, none.selected, none.groups, none.counts.enrolled], [[], "", [], 0]);
+  assert.deepEqual(transcriptSemesters(empty, 2024), []);
+  empty.semesters.push({ semester: "2024-S1", modules: [] });
+  assert.deepEqual(transcriptSemesters(empty, 2024), []);
   assert.deepEqual(f.detailReads, []);
 });
 
@@ -100,7 +155,7 @@ test("invalid publication records suppress the result and disqualify its whole s
     Object.assign(f.rows[0], invalid);
     const record = await page(f);
     assert.equal(record.semesters[0].modules[0].result, null);
-    assert.deepEqual(eligibleSemesters(record), []);
+    assert.deepEqual(transcriptSemesters(record, 2024), []);
     assert.ok(!f.detailReads[0].includes("01"));
   }
 });

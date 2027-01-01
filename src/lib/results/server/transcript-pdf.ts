@@ -15,7 +15,7 @@ const date = new Intl.DateTimeFormat("en-GB", {
 const ink = "#1c252c", muted = "#52616a", border = "#cfd6da";
 const left = 44, right = 551, top = 106, bottom = 764, leading = 14;
 
-export function renderTranscript(student: StudentRecord["student"], sections: Section[], now = new Date()) {
+export function renderTranscript(student: StudentRecord["student"] & { academicYear?: number }, sections: Section[], now = new Date()) {
   return new Promise<Buffer>((resolve, reject) => {
     if (!sections.length || sections.some(group => !group.modules.length)) throw Error("No complete semester");
     const doc = new PDFDocument({ size: "A4", margin: 0, bufferPages: true, autoFirstPage: false,
@@ -73,8 +73,9 @@ export function renderTranscript(student: StudentRecord["student"], sections: Se
     }
 
     page();
+    const year = student.academicYear ? String(student.academicYear) : "";
     for (const [label, value] of [["Name", student.name], ["Student ID", student.studentId],
-      ["Programme", student.programme], ["Intake", student.intake]]) {
+      ["Programme", student.programme], ["Intake", student.intake], ["Academic year", year]]) {
       if (!value) continue;
       const parts = lines(value, 405);
       if (y + parts.length * leading > bottom) page();
@@ -152,7 +153,8 @@ export function renderTranscript(student: StudentRecord["student"], sections: Se
     for (let i = 0; i < count; i++) {
       doc.switchToPage(i);
       rule(782);
-      text("This transcript includes fully published semesters only.", left, 794, 9, muted);
+      text(year ? `This transcript includes fully published semesters of academic year ${year} only.`
+        : "This transcript includes fully published semesters only.", left, 794, 9, muted);
       text(`Page ${i + 1} of ${count}`, 481, 794, 9, muted);
     }
     doc.end();

@@ -3,7 +3,6 @@ import { gradePercentage } from "./grading";
 import { parseDecimal, type DecimalInput } from "./validation";
 
 export type OfferingStatus = "BLOCKED" | "READY" | "DRAFT" | "PUBLISHED";
-export type DraftOperation = "generate" | "recalculate";
 
 export type ReadinessInput = {
   id: string;
@@ -47,11 +46,28 @@ export type ReadinessInput = {
 
 type Issue = { code: string; message: string };
 
-function checkResults(input: ReadinessInput, latestSource: number, issues: Issue[]) {
+// Stored drafts that will be replaced by a fresh calculation. Their calculated
+// values may be outdated, but their relationships and publication fields may not.
+function checkReplaceableDrafts({ results, enrolments }: ReadinessInput, issues: Issue[]) {
+  const roster = new Set(enrolments.map((entry) => entry.id));
+  const covered = new Set(results.map((row) => row.enrolmentId));
+  if (covered.size !== results.length || results.some((row) => !roster.has(row.enrolmentId))) {
+    issues.push({ code: "RESULT_ROSTER", message: "Stored draft results contain duplicates or do not belong to this module's enrolments. Check the enrolments and existing results before publishing." });
+  }
+  if (results.some((row) => row.status !== "DRAFT" || row.publishedAt !== null || row.publishedById !== null)) {
+    issues.push({ code: "INVALID_RESULT", message: "Stored draft results have inconsistent publication details." });
+  }
+}
+
+function checkResults(input: ReadinessInput, latestSource: number, issues: Issue[], replaceableDrafts: boolean) {
   const { results, enrolments } = input;
   const publishedCount = results.filter((row) => row.status === "PUBLISHED").length;
   const draftCount = results.length - publishedCount;
   if (results.length === 0) return { publishedCount, draftCount };
+  if (replaceableDrafts && publishedCount === 0) {
+    checkReplaceableDrafts(input, issues);
+    return { publishedCount, draftCount };
+  }
 
   const roster = new Set(enrolments.map((entry) => entry.id));
   const covered = new Set(results.map((row) => row.enrolmentId));
@@ -93,6 +109,17 @@ function checkResults(input: ReadinessInput, latestSource: number, issues: Issue
 }
 
 export function assessReadiness(input: ReadinessInput) {
+  return evaluateReadiness(input, false);
+}
+
+// Cohort readiness: stored drafts are replaced from current validated marks, so
+// only their relationships and publication fields are checked. Published rows
+// keep the full checks.
+export function assessReplaceableReadiness(input: ReadinessInput) {
+  return evaluateReadiness(input, true);
+}
+
+function evaluateReadiness(input: ReadinessInput, replaceableDrafts: boolean) {
   const { id, code, name, semester, groupNumber, enrolments, assessments, marks } = input;
   const issues: Issue[] = [];
   const warnings: Issue[] = [];
@@ -185,15 +212,11 @@ export function assessReadiness(input: ReadinessInput) {
     issues.push({ code: "MISSING_MARKS", message: `${missingMarkCount} released assessment mark${missingMarkCount === 1 ? " is" : "s are"} missing.` });
   }
 
-  const { publishedCount, draftCount } = checkResults(input, latestSource, issues);
-  const status: OfferingStatus = issues.length ? "BLOCKED" : publishedCount ? "PUBLISHED" : draftCount ? "DRAFT" : "READY";
-  // A blocked preview may have outdated calculated fields. Only those fields
-  // can be repaired, never the roster, source marks or publication details.
-  const recoverable = draftCount > 0 && issues.every(({ code }) => code === "STALE_DRAFT" || code === "INVALID_RESULT")
-    && input.results.every((row) => row.status === "DRAFT" && row.publishedAt === null && row.publishedById === null);
-  const draftOperation: DraftOperation | null = status === "READY" ? "generate" : recoverable ? "recalculate" : null;
+  const { publishedCount, draftCount } = checkResults(input, latestSource, issues, replaceableDrafts);
+  const status: OfferingStatus = issues.length ? "BLOCKED" : publishedCount ? "PUBLISHED"
+    : draftCount && !replaceableDrafts ? "DRAFT" : "READY";
   return {
-    id, code, name, semester, groupNumber, status, issues, warnings, draftOperation, latestSource,
+    id, code, name, semester, groupNumber, status, issues, warnings, latestSource,
     enrolmentCount: enrolments.length, assessmentCount: assessments.length, releasedCount,
     totalWeight: invalidWeight ? null : totalWeight.toString(),
     releasedWeight: invalidReleasedWeight ? null : releasedWeight.toString(),

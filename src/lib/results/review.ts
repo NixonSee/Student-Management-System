@@ -4,21 +4,22 @@ import type { OfferingSummary } from "./readiness";
 import type { OfferingDetail } from "./server/service";
 import { parseDecimal } from "./validation";
 
-export function resultStatistics({ summary, enrolments }: Pick<OfferingDetail, "summary" | "enrolments">) {
-  const total = enrolments.length;
-  if (!total || summary.enrolmentCount !== total || summary.issues.length
-    || (summary.status !== "PUBLISHED" && summary.status !== "DRAFT")) return null;
+type FinalRow = { finalPercentage: string | null; grade: string | null; outcome: string | null };
 
+// One list of finals gives every figure, so averages, rates and bands always agree.
+export function finalStatistics(rows: readonly FinalRow[]) {
+  const total = rows.length;
+  if (!total) return null;
   let sum = new Prisma.Decimal(0);
   let passes = 0;
   const distribution = gradingScale.map(({ grade }) => ({ grade, count: 0 }));
-  for (const student of enrolments) {
-    const value = parseDecimal(student.finalPercentage);
-    if (student.resultStatus !== summary.status || !value) return null;
+  for (const row of rows) {
+    const value = parseDecimal(row.finalPercentage);
+    if (!value) return null;
     const band = gradePercentage(value);
-    if (!band.ok || student.grade !== band.value.grade || student.outcome !== band.value.outcome) return null;
+    if (!band.ok || row.grade !== band.value.grade || row.outcome !== band.value.outcome) return null;
     sum = sum.plus(value);
-    if (student.outcome === "PASS") passes++;
+    if (row.outcome === "PASS") passes++;
     distribution[gradingScale.indexOf(band.value)].count++;
   }
   return {
@@ -27,6 +28,25 @@ export function resultStatistics({ summary, enrolments }: Pick<OfferingDetail, "
     passRate: new Prisma.Decimal(passes).times(100).div(total).toFixed(2, Prisma.Decimal.ROUND_HALF_UP),
     distribution,
   };
+}
+
+// Stored published results only. Drafts are never shown; previews come from current marks.
+export function resultStatistics({ summary, enrolments }: Pick<OfferingDetail, "summary" | "enrolments">) {
+  const total = enrolments.length;
+  if (!total || summary.enrolmentCount !== total || summary.issues.length || summary.status !== "PUBLISHED") return null;
+  if (enrolments.some((student) => student.resultStatus !== "PUBLISHED")) return null;
+  return finalStatistics(enrolments);
+}
+
+function displayResults(detail: OfferingDetail) {
+  const { preview } = detail;
+  if (preview.state === "AVAILABLE") {
+    return { source: "PREVIEW" as const, statistics: finalStatistics(preview.rows), reasons: [] as string[] };
+  }
+  if (preview.state === "UNAVAILABLE") {
+    return { source: "PREVIEW" as const, statistics: null, reasons: preview.reasons };
+  }
+  return { source: "PUBLISHED" as const, statistics: resultStatistics(detail), reasons: [] as string[] };
 }
 
 export function readinessChecklist(summary: OfferingSummary) {
@@ -52,12 +72,12 @@ export function readinessChecklist(summary: OfferingSummary) {
     draftCount + publishedCount
       ? check("Result records consistent", ["MIXED_RESULTS", "RESULT_ROSTER", "RESULT_REGISTRATION", "INVALID_RESULT"])
       : { label: "Result records consistent", state: "Not applicable", messages: [] },
-    ...(draftCount ? [check("Draft inputs unchanged", ["STALE_DRAFT"], allReleased && !summary.missingMarkCount)] : []),
   ];
 }
 
 export function prepareReview(detail: OfferingDetail) {
-  const { summary, assessments, enrolments, releasedMarks } = detail;
+  const { summary, assessments, enrolments, releasedMarks, preview } = detail;
+  const previews = new Map(preview.state === "AVAILABLE" ? preview.rows.map((row) => [row.enrolmentId, row]) : []);
   const byAssessment = new Map<string, Map<string, string | null>>();
   for (const mark of releasedMarks) {
     const scores = byAssessment.get(mark.assessmentId) ?? new Map<string, string | null>();
@@ -78,14 +98,24 @@ export function prepareReview(detail: OfferingDetail) {
       columns[index].complete++;
       return score.toString();
     });
-    const band = grade && getGradeDetails(grade);
-    const gradeDetails = band && band.ok && (summary.status === "DRAFT" || summary.status === "PUBLISHED")
-      ? `${band.value.gradePoint.toFixed(2)} · ${band.value.classification}` : null;
-    return { studentNumber, name, academicStatus, scores, finalPercentage, grade, gradeDetails, outcome, resultStatus };
+    const identity = { studentNumber, name, academicStatus, scores, resultStatus };
+    // Published results appear exactly as stored.
+    if (resultStatus === "PUBLISHED") {
+      const band = grade && getGradeDetails(grade);
+      const gradeDetails = band && band.ok && summary.status === "PUBLISHED"
+        ? `${band.value.gradePoint.toFixed(2)} · ${band.value.classification}` : null;
+      return { ...identity, finalPercentage, grade, gradeDetails, outcome, resultLabel: "Published" };
+    }
+    // Unpublished rows show only the current preview, never stored draft values.
+    const row = previews.get(id);
+    return row
+      ? { ...identity, finalPercentage: row.finalPercentage, grade: row.grade,
+        gradeDetails: `${row.gradePoint} · ${row.classification}`, outcome: row.outcome, resultLabel: "Preview" }
+      : { ...identity, finalPercentage: null, grade: null, gradeDetails: null, outcome: null, resultLabel: null };
   });
   const allocated = parseDecimal(summary.totalWeight);
   const remaining = allocated?.lte(100) ? new Prisma.Decimal(100).minus(allocated).toString() : null;
-  return { columns, students, remaining, statistics: resultStatistics(detail), checklist: readinessChecklist(summary) };
+  return { columns, students, remaining, checklist: readinessChecklist(summary), display: displayResults(detail) };
 }
 
 export type ModuleReview = ReturnType<typeof prepareReview>;
