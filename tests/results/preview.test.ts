@@ -8,7 +8,7 @@ import { previewOffering, previewView, type OfferingPreview } from "../../src/li
 import type { ReadinessInput } from "../../src/lib/results/readiness";
 import { calculateResult } from "../../src/lib/results/result-calculation";
 import { finalStatistics } from "../../src/lib/results/review";
-import { readStudentRecord, studentDashboard } from "../../src/lib/results/server/student";
+import { readStudentRecord, studentResults } from "../../src/lib/results/server/student";
 import { downloadTranscript } from "../../src/lib/results/server/transcript";
 import { actor, fixture as studentFixture } from "./student-fixture";
 
@@ -196,14 +196,14 @@ test("students never see preview or draft values in results or transcripts", asy
   assert.ok(record);
   const modules = record.semesters.flatMap((group) => group.modules);
   for (const code of ["MOD-05", "MOD-06"]) assert.equal(modules.find((item) => item.code === code)?.result, null);
-  for (const filter of ["all", "2024-S2"]) {
-    const dashboard = studentDashboard(record, filter);
+  for (const filter of [undefined, "2024"]) {
+    const dashboard = studentResults(record, filter);
     assert.doesNotMatch(JSON.stringify(dashboard), /74\.12|96\.81|preview|DRAFT/i);
     assert.equal(dashboard.counts.pending, 4);
   }
   assert.doesNotMatch(JSON.stringify(record), /74\.12|96\.81|preview|DRAFT/i);
 
-  const response = await downloadTranscript(f.db, actor);
+  const response = await downloadTranscript(f.db, actor, "2024");
   assert.equal(response.status, 200);
   const { text } = await extractText(new Uint8Array(await response.arrayBuffer()), { mergePages: true });
   assert.match(text, /2024-S1/);

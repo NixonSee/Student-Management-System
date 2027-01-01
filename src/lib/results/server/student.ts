@@ -1,5 +1,6 @@
 import type { Prisma, PrismaClient, Result } from "../../../generated/prisma/client";
 import type { SessionUser } from "../../auth/service";
+import { groupByAcademicYear, parseSemester } from "../academic-period";
 import { gradePercentage, gradingScale, type GradeBand } from "../grading";
 import { calculateResult } from "../result-calculation";
 import { parseDecimal } from "../validation";
@@ -77,7 +78,8 @@ export async function readStudentRecord(db: PrismaClient, actor: Pick<SessionUse
   return db.$transaction(async tx => {
     await tx.$executeRaw`SET TRANSACTION READ ONLY`;
     const profile = await tx.student.findUnique({
-      where: { userId: actor.id, status: "ACTIVE", user: { role: "STUDENT", status: "ACTIVE" } },
+      // Active and graduated students keep access to their own results while their account is enabled.
+      where: { userId: actor.id, status: { in: ["ACTIVE", "GRADUATED"] }, user: { role: "STUDENT", status: "ACTIVE" } },
       select: { id: true, studentId: true, firstName: true, lastName: true, programme: true, intake: true },
     });
     if (!profile || !profile.studentId.trim() || !profile.programme.trim()
@@ -127,25 +129,58 @@ export async function readStudentRecord(db: PrismaClient, actor: Pick<SessionUse
   }, { isolationLevel: "RepeatableRead" });
 }
 
-type PublishedSemester = { semester: string; modules: (StudentModule & { result: Published })[] };
+type PublishedSemester = { semester: string; term: 1 | 2; modules: (StudentModule & { result: Published })[] };
 
-export function eligibleSemesters(record: StudentRecord) {
-  return record.semesters.filter((group): group is PublishedSemester =>
-    !!group.semester.trim() && group.modules.length > 0
-    && group.modules.every(item => item.code.trim() && item.name.trim() && item.result !== null));
+// Semesters by trimmed label, so labels differing only in spacing are one semester.
+function semesterModules(record: StudentRecord) {
+  const groups = new Map<string, StudentModule[]>();
+  for (const { semester, modules } of record.semesters) {
+    const label = semester.trim();
+    if (label) groups.set(label, [...(groups.get(label) ?? []), ...modules]);
+  }
+  return groups;
 }
 
-export function studentDashboard(record: StudentRecord, filter?: string | string[]) {
-  const newestFirst = [...record.semesters].reverse();
-  const options = newestFirst.map(group => group.semester);
-  const selected = typeof filter === "string" && (filter === "all" || options.includes(filter))
-    ? filter : options[0] ?? "all";
-  const groups = newestFirst.filter(group => selected === "all" || group.semester === selected);
+function complete(modules: StudentModule[]) {
+  return modules.length > 0 && modules.every(item => item.code.trim() && item.name.trim() && item.result !== null);
+}
+
+// Semesters mapped to one academic year (YYYY-S1, YYYY-S2), in order. Unmapped labels never match.
+export function yearSemesters(record: StudentRecord, year: number) {
+  return [...semesterModules(record)].flatMap(([semester, modules]) => {
+    const period = parseSemester(semester);
+    return period && period.year === year ? [{ semester, term: period.term, modules }] : [];
+  }).sort((a, b) => a.term - b.term);
+}
+
+// Only that year's fully published semesters, including published failures.
+export function transcriptSemesters(record: StudentRecord, year: number) {
+  return yearSemesters(record, year).filter((group): group is PublishedSemester => complete(group.modules));
+}
+
+export const OTHER_SEMESTERS = "other";
+
+// Results for one academic year (default: the latest mapped year). Semesters without an
+// academic year label are kept together under "Other semesters" and never assigned a year.
+export function studentResults(record: StudentRecord, requested?: string | string[]) {
+  const grouped = semesterModules(record);
+  const { years, unmapped } = groupByAcademicYear([...grouped.keys()]);
+  const options = years.map(item => String(item.year)).reverse();
+  const value = typeof requested === "string" ? requested.trim() : "";
+  const selected = options.includes(value) || (value === OTHER_SEMESTERS && unmapped.length) ? value
+    : options[0] ?? (unmapped.length ? OTHER_SEMESTERS : "");
+  const year = selected && selected !== OTHER_SEMESTERS ? Number(selected) : null;
+  const groups = year !== null
+    ? yearSemesters(record, year).map(({ semester, term, modules }) => ({ semester, title: `Semester ${term}`, modules }))
+    : selected === OTHER_SEMESTERS ? unmapped.map(semester => ({ semester, title: semester, modules: grouped.get(semester) ?? [] })) : [];
   const modules = groups.flatMap(group => group.modules);
   const results = modules.flatMap(item => item.result ? [item.result] : []);
   const passed = results.filter(result => result.outcome === "PASS").length;
+  const included = year !== null ? transcriptSemesters(record, year).map(group => group.semester) : [];
   return {
-    options, selected, groups, canDownload: eligibleSemesters(record).length > 0,
+    options, hasOther: unmapped.length > 0, selected, year, groups,
+    transcript: { year, included, excluded: groups.map(group => group.semester).filter(label => !included.includes(label)),
+      canDownload: included.length > 0 },
     counts: { enrolled: modules.length, published: results.length, passed,
       failed: results.length - passed, pending: modules.length - results.length },
     distribution: gradingScale.map(({ grade }) => ({
