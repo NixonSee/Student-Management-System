@@ -1,6 +1,7 @@
 import type { Prisma, PrismaClient, Result } from "../../../generated/prisma/client";
 import type { SessionUser } from "../../auth/service";
-import { groupByAcademicYear, parseSemester } from "../academic-period";
+import { compareSemesters, groupByAcademicYear, parseSemester } from "../academic-period";
+import { academicStanding, type SemesterStanding } from "../gpa";
 import { gradePercentage, gradingScale, type GradeBand } from "../grading";
 import { calculateResult } from "../result-calculation";
 import { parseDecimal } from "../validation";
@@ -158,6 +159,25 @@ export function transcriptSemesters(record: StudentRecord, year: number) {
   return yearSemesters(record, year).filter((group): group is PublishedSemester => complete(group.modules));
 }
 
+// GPA and CGPA for every fully published semester with an academic year label, across all years,
+// oldest first. Partly published, draft and unmapped semesters never contribute. The student page
+// and the Interim Transcript both read these values, so they can never disagree.
+export function semesterStandings(record: StudentRecord): Map<string, SemesterStanding> {
+  const completed = [...semesterModules(record)]
+    .filter(([semester, modules]) => parseSemester(semester) && complete(modules))
+    .sort(([a], [b]) => compareSemesters(a, b))
+    .map(([semester, modules]) => ({
+      semester, modules: modules.map(({ credits, result }) => ({ credits, gradePoint: result!.gradePoint })),
+    }));
+  return new Map(academicStanding(completed).map(standing => [standing.semester, standing]));
+}
+
+// The CGPA as at the latest fully published semester up to the end of the chosen academic year,
+// so a historical year is never affected by later results. Without a year: the latest overall.
+function standingAsAt(standings: Map<string, SemesterStanding>, year: number | null) {
+  return [...standings.values()].filter(item => year === null || parseSemester(item.semester)!.year <= year).at(-1) ?? null;
+}
+
 export const OTHER_SEMESTERS = "other";
 
 // Results for one academic year (default: the latest mapped year). Semesters without an
@@ -170,15 +190,20 @@ export function studentResults(record: StudentRecord, requested?: string | strin
   const selected = options.includes(value) || (value === OTHER_SEMESTERS && unmapped.length) ? value
     : options[0] ?? (unmapped.length ? OTHER_SEMESTERS : "");
   const year = selected && selected !== OTHER_SEMESTERS ? Number(selected) : null;
+  const standings = semesterStandings(record);
   const groups = year !== null
-    ? yearSemesters(record, year).map(({ semester, term, modules }) => ({ semester, title: `Semester ${term}`, modules }))
-    : selected === OTHER_SEMESTERS ? unmapped.map(semester => ({ semester, title: semester, modules: grouped.get(semester) ?? [] })) : [];
+    ? yearSemesters(record, year).map(({ semester, term, modules }) => ({
+      semester, title: `Semester ${term}`, modules, standing: standings.get(semester) ?? null,
+    }))
+    : selected === OTHER_SEMESTERS ? unmapped.map(semester => ({
+      semester, title: semester, modules: grouped.get(semester) ?? [], standing: null,
+    })) : [];
   const modules = groups.flatMap(group => group.modules);
   const results = modules.flatMap(item => item.result ? [item.result] : []);
   const passed = results.filter(result => result.outcome === "PASS").length;
   const included = year !== null ? transcriptSemesters(record, year).map(group => group.semester) : [];
   return {
-    options, hasOther: unmapped.length > 0, selected, year, groups,
+    options, hasOther: unmapped.length > 0, selected, year, groups, standing: standingAsAt(standings, year),
     transcript: { year, included, excluded: groups.map(group => group.semester).filter(label => !included.includes(label)),
       canDownload: included.length > 0 },
     counts: { enrolled: modules.length, published: results.length, passed,

@@ -1,11 +1,14 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import PDFDocument from "pdfkit";
+import type { SemesterStanding } from "../gpa";
 import { gradingScale } from "../grading";
 import type { StudentRecord } from "./student";
 
 type Section = {
   semester: string;
+  // Calculated by the shared GPA service; the renderer only lays the values out.
+  standing?: SemesterStanding | null;
   modules: { code: string; name: string; credits: number | null; grade: string; point: string }[];
 };
 
@@ -89,10 +92,15 @@ export function renderTranscript(student: StudentRecord["student"] & { academicY
     }
     y += 17;
 
-    for (const { semester, modules } of sections) {
+    for (const { semester, standing, modules } of sections) {
       const title = lines(semester, 402);
       const headerHeight = 37 + leading * title.length;
-      const known = modules.every(item => item.credits !== null);
+      const summary = standing ? [
+        ["Semester credits", standing.credits?.toString(), "Semester GPA", standing.gpa],
+        ["Cumulative credits", standing.cumulativeCredits?.toString(), "CGPA", standing.cgpa],
+      ] : [];
+      const unavailable = summary.some(row => row[1] == null || row[3] == null);
+      const summaryHeight = summary.length ? 38 + (unavailable ? 14 : 0) : 0;
       const columns = [52, 157, 390, 451, 500];
       function tableHeader() {
         text("Semester", left, y + 2, 11, ink, true);
@@ -108,7 +116,8 @@ export function renderTranscript(student: StudentRecord["student"] & { academicY
         const cells = [lines(item.code, 99), lines(item.name, 222), [item.credits?.toString() ?? "—"],
           [item.grade], [item.point]];
         const height = Math.max(...cells.map(cell => cell.length));
-        const reserve = known && index === modules.length - 1 ? 24 : 0;
+        // Keep the semester summary on the same page as the last module row.
+        const reserve = index === modules.length - 1 ? summaryHeight : 0;
         const space = Math.min(height * leading + 12 + reserve, bottom - top - headerHeight);
         if (space < leading + 12) throw Error("Invalid semester heading");
         if (index === 0 || y + space > bottom) {
@@ -132,13 +141,16 @@ export function renderTranscript(student: StudentRecord["student"] & { academicY
         y += 6;
         rule(y);
       }
-      if (known) {
-        const credits = modules.reduce((sum, item) => sum + item.credits!, 0);
-        text("Semester credits", 272, y + 9, 9, ink, true);
-        text(String(credits), 390, y + 7);
-        y += 24;
-      }
-      y += 24;
+      // Credits under the Credits column, averages under the Point column.
+      summary.forEach(([label, value, average, point], row) => {
+        const at = y + row * 14;
+        text(label!, 272, at + 9, 9, ink, true);
+        text(value ?? "—", 390, at + 7);
+        text(average!, 420, at + 9, 9, ink, true);
+        text(point ?? "—", 500, at + 7);
+      });
+      if (unavailable) text("— Not available: valid module credit hours are required.", 272, y + 37, 8, muted);
+      y += summaryHeight + 24;
     }
 
     if (y + 59 <= bottom) {
@@ -150,11 +162,14 @@ export function renderTranscript(student: StudentRecord["student"] & { academicY
       });
     }
     const { count } = doc.bufferedPageRange();
+    const cumulative = sections.some(section => section.standing);
     for (let i = 0; i < count; i++) {
       doc.switchToPage(i);
       rule(782);
       text(year ? `This transcript includes fully published semesters of academic year ${year} only.`
         : "This transcript includes fully published semesters only.", left, 794, 9, muted);
+      if (cumulative) text("GPA and CGPA are credit-weighted. CGPA includes all fully published semesters to date, including earlier years.",
+        left, 807, 8, muted);
       text(`Page ${i + 1} of ${count}`, 481, 794, 9, muted);
     }
     doc.end();

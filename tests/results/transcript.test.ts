@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { extractText } from "unpdf";
 import { downloadTranscript } from "../../src/lib/results/server/transcript";
 import { renderTranscript } from "../../src/lib/results/server/transcript-pdf";
+import { academicStanding } from "../../src/lib/results/gpa";
 import { readStudentRecord, studentResults } from "../../src/lib/results/server/student";
 import { actor, fixture, offering, other, result } from "./student-fixture";
 
@@ -30,19 +31,21 @@ test("the attachment includes the full eligible semester, including failure, wit
   assert.match(text, /ABC University.*INTERIM TRANSCRIPT.*1 January 2025 MYT/);
   assert.match(text, /Zoë García.*S001.*Software Systems.*Spring.*Academic year 2024/);
   assert.match(text, /fully published semesters of academic year 2024 only/);
-  assert.doesNotMatch(text, /GPA|CGPA/);
   assert.match(text, /2024-S1.*MOD-01 Web Development 4 A 3.70.*Computer Networks 3 D 1.70/);
-  assert.match(text, /Semester credits 7/);
+  // (4 x 3.70 + 3 x 1.70) / 7 = 2.84, including the published failure.
+  assert.match(text, /Semester credits 7 Semester GPA 2\.84 Cumulative credits 7 CGPA 2\.84/);
+  assert.match(text, /CGPA includes all fully published semesters to date, including earlier years/);
   assert.match(text, /Page 1 of 1/);
   assert.doesNotMatch(text, /2024-S2|Artificial|Analytics|Cybersecurity|Other private|Assignment|Quiz|DRAFT|profile-|private-|96\.81/);
   assert.equal(f.detailReads.length, 1);
 });
 
-test("independent downloads enforce ownership, retain a zero grade and omit unknown credit totals", async () => {
+test("independent downloads enforce ownership, retain a zero grade and never invent unknown credit totals", async () => {
   const f = fixture();
   const text = await readPdf(await downloadTranscript(f.db, other, "2024"));
   assert.match(text, /S002.*Other private module.*F- 0.00/);
-  assert.doesNotMatch(text, /S001|Web Development|Semester credits/);
+  assert.match(text, /Semester credits — Semester GPA — Cumulative credits — CGPA — — Not available: valid module credit hours/);
+  assert.doesNotMatch(text, /S001|Web Development|Semester credits \d|GPA \d/);
   assert.deepEqual(f.detailReads, []);
 });
 
@@ -86,8 +89,10 @@ test("all complete semesters of the year appear in order and the filename is san
   const response = await downloadTranscript(f.db, actor, "2024");
   assert.equal(response.headers.get("Content-Disposition"), 'attachment; filename="S001_Interim_Transcript_2024.pdf"');
   const text = await readPdf(response);
-  assert.match(text, /2024-S1.*Computer Networks.*2024-S2.*Artificial Intelligence/);
-  assert.equal(text.match(/Semester credits/g)?.length, 1);
+  assert.match(text, /2024-S1.*Computer Networks.*Semester GPA 2\.84.*2024-S2.*Artificial Intelligence/);
+  // 2024-S2 has no recorded credit hours: its GPA and every later CGPA are unavailable.
+  assert.match(text, /2024-S2.*Semester credits — Semester GPA — Cumulative credits — CGPA —/);
+  assert.equal(text.match(/Semester credits/g)?.length, 2);
 });
 
 test("generation errors expose no exception details", async () => {
@@ -105,7 +110,7 @@ test("a draft-only semester becomes eligible on publication, without reusing ear
   f.rows[4].status = "PUBLISHED";
   const text = await readPdf(await downloadTranscript(f.db, actor, "2024"));
   assert.match(text, /2024-S2.*Cybersecurity/);
-  assert.doesNotMatch(text, /Semester credits|96\.81|private-remark/);
+  assert.doesNotMatch(text, /Semester credits \d|GPA \d|96\.81|private-remark/);
 });
 
 test("a malformed profile or inconsistent final cannot produce a transcript", async () => {
@@ -124,7 +129,8 @@ test("long names and oversized rows paginate with repeated headers, selectable c
     code: "LONG-" + i, name: (i === 21 ? "Extended ".repeat(350) : "Advanced ".repeat(10)) + "ModuleEnd" + i,
     credits: 3, grade: "A", point: "3.70",
   }));
-  const bytes = await renderTranscript(student, [{ semester: "2024-S1", modules }]);
+  const [standing] = academicStanding([{ semester: "2024-S1", modules: modules.map(() => ({ credits: 3, gradePoint: 3.7 })) }]);
+  const bytes = await renderTranscript(student, [{ semester: "2024-S1", standing, modules }]);
   const { totalPages, text } = await extractText(new Uint8Array(bytes));
   assert.ok(totalPages >= 4);
   for (const [i, page] of text.entries()) {
@@ -133,7 +139,8 @@ test("long names and oversized rows paginate with repeated headers, selectable c
   }
   const content = text.join(" ");
   assert.match(content.replace(/\s+/g, " "), /EndName.*EndProgramme/);
-  assert.match(content, /Semester credits\s+156/);
+  // The summary stays on the page of the final module row.
+  assert.match(text.at(-1)!.replace(/\s+/g, " "), /ModuleEnd51 Semester credits 156 Semester GPA 3\.70 Cumulative credits 156 CGPA 3\.70/);
   assert.equal(content.match(/ModuleEnd\d+/g)?.length, modules.length);
 });
 
@@ -145,6 +152,8 @@ test("each academic year has its own transcript and other years never leak in", 
   const y2025 = await readPdf(await downloadTranscript(f.db, actor, "2025"));
   assert.match(y2025, /Academic year 2025.*2025-S1.*Machine Learning 4 A 3.70.*2025-S2.*Cloud Computing 4 F 1.00/);
   assert.doesNotMatch(y2025, /2024-S|Web Development|Field Study|Summer/);
+  // Only 2025 modules are listed, but the CGPA also counts the fully published 2024-S1 (7 credits, 19.90 points).
+  assert.match(y2025, /2025-S1.*Semester credits 4 Semester GPA 3\.70 Cumulative credits 11 CGPA 3\.15.*2025-S2.*Semester credits 4 Semester GPA 1\.00 Cumulative credits 15 CGPA 2\.58/);
   const y2024 = await readPdf(await downloadTranscript(f.db, actor, "2024"));
   assert.match(y2024, /Academic year 2024.*2024-S1.*Web Development/);
   assert.doesNotMatch(y2024, /2024-S2|2025|Machine Learning|Field Study|Artificial/);
