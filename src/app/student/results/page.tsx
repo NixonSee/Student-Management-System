@@ -15,10 +15,18 @@ const publishedDate = new Intl.DateTimeFormat("en-MY", {
 type Results = ReturnType<typeof studentResults>;
 const failing = new Set<string>(gradingScale.filter((band) => band.outcome === "FAIL").map((band) => band.grade));
 
-function Summary({ counts, label }: Pick<Results, "counts"> & { label: string }) {
+// CGPA as at the latest fully published semester up to the selected academic year.
+function cgpaNote(standing: Results["standing"]) {
+  if (!standing) return "After a semester is fully published";
+  if (standing.cgpa === null) return "Unavailable: credit hours incomplete";
+  return `As at ${standing.semester} · ${standing.cumulativeCredits} credits`;
+}
+
+function Summary({ counts, label, standing }: Pick<Results, "counts" | "standing"> & { label: string }) {
   return (
-    <section className="tiles" style={{ "--n": 5 } as CSSProperties} aria-label={`Results summary, ${label}`}>
-      <Tile tone="feature" label="Enrolled modules" icon="book" value={counts.enrolled} sub={label}/>
+    <section className="tiles" style={{ "--n": 6 } as CSSProperties} aria-label={`Results summary, ${label}`}>
+      <Tile tone="feature" label="CGPA" icon="grad" value={standing?.cgpa ?? "—"} sub={cgpaNote(standing)}/>
+      <Tile tone="butter" label="Enrolled modules" icon="book" value={counts.enrolled} sub={label}/>
       <Tile tone="sky" label="Published" icon="results" value={counts.published} sub={`of ${counts.enrolled} modules`}/>
       <Tile tone="sage" label="Passed" icon="checkCircle" value={counts.passed} sub="Published passes"/>
       <Tile tone="peach" label="Failed" icon="alert" value={counts.failed} sub="Published failures"/>
@@ -48,6 +56,19 @@ function Distribution({ distribution }: Pick<Results, "distribution">) {
         </>
       ) : <div className="panel-b"><p className="hint">No published grades yet.</p></div>}
     </section>
+  );
+}
+
+// Only fully published semesters have a standing; pending semesters never show a GPA.
+function SemesterStanding({ semester, credits, gpa, cumulativeCredits, cgpa }: NonNullable<Results["standing"]>) {
+  const facts = [["Semester GPA", gpa], ["Semester credits", credits], ["CGPA", cgpa], ["Cumulative credits", cumulativeCredits]] as const;
+  return (
+    <div className="panel-b">
+      <dl className="facts" aria-label={`${semester} grade point averages`}>
+        {facts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value ?? "—"}</dd></div>)}
+      </dl>
+      {(gpa === null || cgpa === null) && <p className="hint" style={{ marginTop: 8 }}>— Not available: valid module credit hours are required.</p>}
+    </div>
   );
 }
 
@@ -207,10 +228,11 @@ export default async function StudentResults({ searchParams }: {
           </nav>
         )}
       </header>
-      {groups.length > 0 && <Summary counts={results.counts} label={year !== null ? `Academic year ${year}` : "Other semesters"}/>}
+      {groups.length > 0 && <Summary counts={results.counts} standing={results.standing}
+        label={year !== null ? `Academic year ${year}` : "Other semesters"}/>}
       <div className="layout cols-main">
         <div className="stack">
-          {groups.length ? groups.map(({ semester, title, modules }) => {
+          {groups.length ? groups.map(({ semester, title, modules, standing }) => {
             const published = modules.filter(item => item.result).length;
             return (
               <section key={semester} className="panel clip" aria-label={`${title}, ${label}`}>
@@ -221,6 +243,7 @@ export default async function StudentResults({ searchParams }: {
                   </div>
                   {published === modules.length ? <span className="badge b-ok">Complete</span> : <span className="badge b-neu">In progress</span>}
                 </div>
+                {standing && <SemesterStanding {...standing}/>}
                 {modules.map((item, i) => <ModuleRow key={i} {...item}/>)}
               </section>
             );

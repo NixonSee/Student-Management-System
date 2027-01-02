@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Prisma } from "../../src/generated/prisma/client";
-import { OTHER_SEMESTERS, readStudentRecord, studentResults, transcriptSemesters, yearSemesters }
+import { OTHER_SEMESTERS, readStudentRecord, semesterStandings, studentResults, transcriptSemesters, yearSemesters }
   from "../../src/lib/results/server/student";
 import { actor, fixture, offering, other, result } from "./student-fixture";
 
@@ -174,4 +174,60 @@ test("inconsistent, stale, mismatched or unreleased marks hide only the breakdow
     assert.equal(final?.percentage, "77.90");
     assert.equal(final?.breakdown, null);
   }
+});
+
+// 2024-S1: 4 credits A (3.70) + 3 credits D (1.70) = 19.90 / 7 = 2.84. 2024-S2 is only partly published.
+function acrossYears() {
+  const f = fixture();
+  f.roster.push(offering("10", "2025-S1", "Machine Learning", 4), offering("11", "2025-S2", "Cloud Computing", 4),
+    offering("12", "Summer 2024", "Field Study", 3));
+  f.rows.push(result("10", 78, "A"), result("11", 25, "F", "FAIL"), result("12", 90, "A+"));
+  return f;
+}
+const values = (standing: ReturnType<typeof studentResults>["standing"]) =>
+  standing && [standing.semester, standing.credits, standing.gpa, standing.cumulativeCredits, standing.cgpa];
+
+test("GPA and CGPA come only from fully published, mapped semesters, oldest first, across years", async () => {
+  const standings = semesterStandings(await page(acrossYears()));
+  assert.deepEqual([...standings.values()].map(values), [
+    ["2024-S1", 7, "2.84", 7, "2.84"],
+    // (19.90 + 14.80) / 11 = 3.15; then (34.70 + 4.00) / 15 = 2.58 with the published failure.
+    ["2025-S1", 4, "3.70", 11, "3.15"],
+    ["2025-S2", 4, "1.00", 15, "2.58"],
+  ]);
+  // The partly published 2024-S2 (published A and B+ plus drafts) and the unmapped Summer 2024 never count.
+  assert.ok(!standings.has("2024-S2") && !standings.has("Summer 2024"));
+});
+
+test("a historical year shows its own CGPA, unaffected by later results; pending semesters have no GPA", async () => {
+  const f = acrossYears();
+  const record = await page(f);
+  const y2024 = studentResults(record, "2024");
+  assert.deepEqual(values(y2024.standing), ["2024-S1", 7, "2.84", 7, "2.84"]);
+  assert.deepEqual(y2024.groups.map(g => values(g.standing)), [["2024-S1", 7, "2.84", 7, "2.84"], null]);
+  const y2025 = studentResults(record, "2025");
+  assert.deepEqual(values(y2025.standing), ["2025-S2", 4, "1.00", 15, "2.58"]);
+  assert.deepEqual(y2025.groups.map(g => g.standing?.cgpa), ["3.15", "2.58"]);
+  assert.deepEqual(values(studentResults(record).standing), values(y2025.standing));
+  assert.equal(studentResults(record, OTHER_SEMESTERS).groups[0].standing, null);
+
+  // Unpublishing 2025-S2 removes it everywhere, while 2024 is unchanged.
+  f.rows.find(row => row.enrolmentId === "11")!.status = "DRAFT";
+  const later = await page(f);
+  assert.deepEqual(values(studentResults(later, "2025").standing), ["2025-S1", 4, "3.70", 11, "3.15"]);
+  assert.deepEqual(studentResults(later, "2025").groups.map(g => g.standing?.gpa ?? null), ["3.70", null]);
+  assert.deepEqual(values(studentResults(later, "2024").standing), values(y2024.standing));
+});
+
+test("no CGPA before any semester is fully published, and unknown credits are not guessed", async () => {
+  const f = fixture();
+  f.rows[0].status = "DRAFT";
+  const none = studentResults(await page(f), "2024");
+  assert.equal(none.standing, null);
+  assert.ok(none.groups.every(group => group.standing === null));
+
+  const unknown = fixture();
+  unknown.roster[0].course.credits = null;
+  const results = studentResults(await page(unknown), "2024");
+  assert.deepEqual(values(results.standing), ["2024-S1", null, null, null, null]);
 });

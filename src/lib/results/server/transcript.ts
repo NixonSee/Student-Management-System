@@ -1,6 +1,6 @@
 import type { PrismaClient } from "../../../generated/prisma/client";
 import type { SessionUser } from "../../auth/service";
-import { readStudentRecord, transcriptSemesters } from "./student";
+import { readStudentRecord, semesterStandings, transcriptSemesters } from "./student";
 import { renderTranscript } from "./transcript-pdf";
 
 const headers = { "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" };
@@ -22,8 +22,10 @@ export async function downloadTranscript(db: PrismaClient, user: Pick<SessionUse
       `Your ${value} Interim Transcript will be available once a semester in that academic year is fully published.`,
       { status: 409, headers });
     const { student } = record;
+    // Modules come from this year only; the CGPA also counts earlier years' fully published semesters.
+    const standings = semesterStandings(record);
     const pdf = await render({ ...student, academicYear: year }, semesters.map(({ semester, modules }) => ({
-      semester, modules: modules.map(({ code, name, credits, result }) => ({
+      semester, standing: standings.get(semester) ?? null, modules: modules.map(({ code, name, credits, result }) => ({
         code, name, credits, grade: result.grade, point: result.gradePoint.toFixed(2),
       })),
     })));

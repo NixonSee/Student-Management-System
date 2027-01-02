@@ -6,7 +6,8 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import Icon, { type IconName } from "./Icon";
 import { Avatar, BrandText, Crest } from "./index";
 
-export type ShellNavItem = { label: string; href: string; icon: IconName; exact?: boolean; relatedHrefs?: string[] };
+/** `detail` is a secondary line, e.g. the semester and group that tell identical course names apart. */
+export type ShellNavItem = { label: string; detail?: string; href: string; icon: IconName; exact?: boolean; relatedHrefs?: string[] };
 export type ShellNavGroup = { label: string; collapsible?: boolean; items: ShellNavItem[] };
 
 function matches(pathname: string, href: string) {
@@ -72,10 +73,10 @@ export default function AppShell({ roleLabel, homeHref, groups, accountName, acc
                     const related = !active && item.relatedHrefs?.some((href) => matches(pathname, href));
                     return (
                       <li key={item.href}>
-                        <Link href={item.href} onNavigate={close} title={item.label}
+                        <Link href={item.href} onNavigate={close} title={item.detail ? `${item.label} · ${item.detail}` : item.label}
                           aria-current={active ? (pathname === item.href ? "page" : "location") : undefined}
                           data-related={related || undefined}>
-                          <Icon name={item.icon} size={19}/><span>{item.label}</span>
+                          <Icon name={item.icon} size={19}/><span>{item.label}{item.detail && <small>{item.detail}</small>}</span>
                         </Link>
                       </li>
                     );
@@ -89,7 +90,7 @@ export default function AppShell({ roleLabel, homeHref, groups, accountName, acc
         <div className="side-foot">
           <div className="me">
             <Avatar name={accountName} size="sm"/>
-            <span className="me-txt"><b>{accountName}</b><small>{accountDetail}</small></span>
+            <span className="me-txt" title={`${accountName} · ${accountDetail}`}><b>{accountName}</b><small>{accountDetail}</small></span>
             <form action={signOutAction}>
               <button type="submit" className="icon-btn" aria-label="Sign out" title="Sign out"><Icon name="logout"/></button>
             </form>

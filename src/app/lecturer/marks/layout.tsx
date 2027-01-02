@@ -19,6 +19,7 @@ function navigationGroups(courses: Awaited<ReturnType<typeof getLecturerWorkspac
     ] },
     { label: "Assigned courses", collapsible: true, items: courses.map((course) => ({
       label: course.name,
+      detail: `${course.semester} · Group ${course.groupNumber}`,
       href: `/lecturer/marks/${course.id}`,
       icon: "file",
     })) },
